@@ -813,6 +813,20 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
             Game_DosSetAL(regs, 0x12);
             Game_DosSetCarry(regs, 0);
             return;
+#ifdef GAME_DOS_DISPLAY_COMBINATION
+        case 0x1a:
+            /* the display combination, AL = 00h reads it: AL = 1Ah (supported),
+             * BL = 08h (VGA, colour) active, BH = 00h no other display.  Only
+             * for a game that says GAME_DOS_DISPLAY_COMBINATION: a game that
+             * learns so that it has a VGA may go on to look for its SVGA chip
+             * through the video BIOS (its ROM, the chips' own functions),
+             * which is not here; unanswered, it takes the plain VGA path. */
+            if (Game_DosAL(regs) != 0x00) break;
+            Game_DosSetAL(regs, 0x1a);
+            Game_DosSetBX(regs, 0x0008);
+            Game_DosSetCarry(regs, 0);
+            return;
+#endif
         case 0x01:      /* cursor shape: CH/CL the first/last line */
             cursor_shape = Game_DosCX(regs);
             Game_DosSetCarry(regs, 0);
