@@ -23,6 +23,8 @@
 
 # SR's and SRW's output for every reference game of SR, from given SR commits,
 # as one hash per commit, game input and backend. Same hash = same output.
+# The backends are those of sr-inputs.sh: llasm, the one output SR has now;
+# x86, arm and x64 only for the commits of SR that still had them.
 # SR is the DOS recompiler (SR-games/), SRW the Windows one (SRW-games/).
 #
 #   sr-regression.sh WORKDIR [COMMIT...]     (default: HEAD of the SR checkout)
@@ -98,7 +100,13 @@ build_sr() {    # TREE KIND BACKEND -> $TREE/<SR|SRW>/<SR|SRW>.exe.<backend>
         x86) type=OUT_X86 ;; llasm) type=OUT_LLASM ;; arm) type=OUT_ARM_LINUX ;; x64) type=OUT_X64 ;;
     esac
     ( cd "$1/$2"
-      sed -i "s/^#define OUTPUT_TYPE.*/#define OUTPUT_TYPE  $type/" SR_defs.h
+      # SR has one output, llasm (no OUTPUT_TYPE in SR_defs.h); an older commit is
+      # built for the backend asked
+      if grep -q '^#define OUTPUT_TYPE' SR_defs.h; then
+          sed -i "s/^#define OUTPUT_TYPE.*/#define OUTPUT_TYPE  $type/" SR_defs.h
+      elif [ "$3" != llasm ]; then
+          echo "$2 of this commit has only the llasm output, not $3" > "../build-$2-$3.log"; exit 1
+      fi
       scons -c >/dev/null 2>&1 || true
       scons -Q -j"$SR_JOBS" > "../build-$2-$3.log" 2>&1
       mv "$2.exe" "$2.exe.$3" )

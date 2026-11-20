@@ -164,8 +164,9 @@ if len(MODULES) != 1:
     raise NotImplementedError(
         'game.cfg: %d modules, but build/obj/<device>/gen/ has no per-module '
         'subdirectory yet' % len(MODULES))
-if len(ARCHS) != 1:
-    raise NotImplementedError('game.cfg: one arch per game for now, got %s' % ARCHS)
+if ARCHS != ['llasm']:
+    raise NotImplementedError('game.cfg: archs=%s: SR has one output, llasm (archs=llasm)'
+                              % ','.join(ARCHS))
 
 MODULE = MODULES[0]
 ARCH = ARCHS[0]
@@ -173,7 +174,7 @@ VARIANT = VARIANTS[0]
 
 # The original's platform picks the runtime layer and the recompiler: an LE
 # executable of DOS is SR's (SR/SR, SR.exe), a PE executable of Windows is
-# SRW's (SR/SRW, SRW.exe) -- each with its own SR_defs.h and its own .sci files.
+# SRW's (SR/SRW, SRW.exe) -- each with its own .sci files.
 PLATFORM = CFG.get('platform', 'dos')
 if PLATFORM not in ('dos', 'win32'):
     raise NotImplementedError('game.cfg: platform=%r: known platforms are dos and win32'
@@ -518,23 +519,20 @@ if missing:
 
 # The SDK and its SR/ are submodules and stay read-only: one checkout of the
 # SDK is meant to serve several games at once, and nothing of theirs may land
-# in it. So SR is
-# built from a copy under build/host/<host>/sr-<arch>/, and that copy is where
-# OUTPUT_TYPE gets set -- the one line SR_defs.h hard-codes its backend
-# through, with no way to pass it on the command line. The copy is of SR/SR
-# for platform=dos and of SR/SRW for platform=win32.
-SR_OUTPUT_TYPES = {'x86': 'OUT_X86', 'arm': 'OUT_ARM_LINUX',
-                   'x64': 'OUT_X64', 'llasm': 'OUT_LLASM'}
+# in it. So SR is built from a copy under build/host/<host>/sr-llasm/: of
+# SR/SR for platform=dos and of SR/SRW for platform=win32.
 
 
 def sync_tree(source, target, skip):
-    """Copy source into target, keeping the mtimes of what did not change so
+    """Make target a copy of source, keeping the mtimes of what did not change so
     SCons does not see a tree that is new on every run. Object files and the
     named build outputs are never copied: they belong to the copy, not to the
-    SDK."""
+    SDK. What source no longer has goes from the copy too (SR's SConstruct
+    builds every *.c it finds), but for those."""
     if not os.path.isdir(target):
         os.makedirs(target)
-    for name in os.listdir(source):
+    names = set(os.listdir(source))
+    for name in names:
         if name in skip or name.endswith('.o'):
             continue
         src = os.path.join(source, name)
@@ -543,20 +541,14 @@ def sync_tree(source, target, skip):
             sync_tree(src, dst, skip)
         elif not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst) + 1:
             shutil.copy2(src, dst)
-
-
-def set_output_type(path, arch):
-    want_define = SR_OUTPUT_TYPES[arch]
-    with open(path, 'rt') as stream:
-        text = stream.read()
-    new_text, count = re.subn(r'^#define\s+OUTPUT_TYPE\s+\S+.*$',
-                              '#define OUTPUT_TYPE  ' + want_define, text, flags=re.M)
-    if count != 1:
-        raise RuntimeError('%s: expected exactly one #define OUTPUT_TYPE, found %d'
-                           % (path, count))
-    if new_text != text:
-        with open(path, 'wt') as stream:
-            stream.write(new_text)
+    for name in set(os.listdir(target)) - names:
+        if name in skip or name.endswith('.o'):
+            continue
+        dst = os.path.join(target, name)
+        if os.path.isdir(dst) and not os.path.islink(dst):
+            shutil.rmtree(dst)
+        else:
+            os.remove(dst)
 
 
 # SCons builds default targets only when they live under the project
@@ -567,9 +559,7 @@ defaults = []
 
 if want('host'):
     sync_tree(SR_SOURCE_DIR, HOST_SR,
-              skip={'SR.exe', 'SR.exe.llasm', 'SR.exe.x86', 'SR.exe.x64',
-                    'SR.exe.arm', 'SRW.exe', '.sconsign.dblite', 'custom.py'})
-    set_output_type(os.path.join(HOST_SR, 'SR_defs.h'), ARCH)
+              skip={'SR.exe', 'SR.exe.llasm', 'SRW.exe', '.sconsign.dblite', 'custom.py'})
     SConscript(os.path.join(HOST_SR, 'SConstruct'))
     defaults.append(os.path.join(HOST_SR, SR_EXE_NAME))
 

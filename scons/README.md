@@ -29,7 +29,7 @@ Everything about the game is in `game/game.cfg`:
 
 ```ini
 platform=dos            # selects runtime/dos and SR; win32: runtime/win32 and SRW
-archs=llasm             # SR's output type
+archs=llasm             # SR's output: llasm, the only one
 modules=Game-main       # the modules of the original, game/recomp/<module>/
 exe_modules=INTRO       # dos only: other programs the game runs (INT 21h AH=4Bh), in the same
                         # binary: game/recomp/<NAME>/, NAME.EXE of the disc (input_<NAME>=),
