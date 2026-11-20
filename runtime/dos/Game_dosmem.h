@@ -39,6 +39,8 @@
  *                                      (a null pointer of the game reads them)
  *   DOS_PSP_ADDRESS .. DOS_MEMORY_END  the PSP, its environment, then the blocks
  *   DOS_VGA_ADDRESS, DOS_VGA_SIZE      the VGA window, Game_FrameBuffer
+ *   .. DOS_LOW_END                     the rest of the VGA aperture, plain memory
+ *                                      (a game writes its text planes, B0000h, B8000h)
  * Where the game turns a segment into a flat address itself, the address is
  * right as it is; where SR drops the segment of an access, the code loads
  * Game_DosMemLastBlock, the guest address of the latest block. */
@@ -47,6 +49,7 @@
 #define DOS_MEMORY_END 0xA0000u
 #define DOS_VGA_ADDRESS 0xA0000u
 #define DOS_VGA_SIZE 0x10000u
+#define DOS_LOW_END 0xC0000u
 
 #ifdef __cplusplus
 extern "C" {

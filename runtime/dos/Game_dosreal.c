@@ -97,8 +97,6 @@ int Game_DosRealInterrupt(uint8_t vector, Game_DosRegs *regs, int ds, int es)
 extern "C" uint32_t CCALL X86_InPortProcedure(uint16_t port, uint32_t size);
 extern "C" void CCALL X86_OutPortProcedure(uint16_t port, uint32_t size, uint32_t value);
 
-#define LOW_END (DOS_VGA_ADDRESS + DOS_VGA_SIZE)
-
 #define STUB_SEGMENT 0xf000u
 #define STUB_OFFSET 0xe000u      /* + n: the runtime's service of INT n */
 #define RETURN_OFFSET 0xf000u    /* the end of a call from the host */
@@ -162,7 +160,7 @@ static inline uint32_t linear(uint16_t segment, uint16_t offset)
 static inline uint8_t read8(uint32_t address)
 {
     if (address < DOS_PSP_ADDRESS) return low[address];
-    return address < LOW_END ? memory[address] : 0xffu;
+    return address < DOS_LOW_END ? memory[address] : 0xffu;
 }
 
 static inline uint16_t read16(uint32_t address)
@@ -174,7 +172,7 @@ static inline uint16_t read16(uint32_t address)
 static inline void write8(uint32_t address, uint8_t value)
 {
     if (address < DOS_PSP_ADDRESS) low[address] = value;
-    else if (address < LOW_END) memory[address] = value;
+    else if (address < DOS_LOW_END) memory[address] = value;
 }
 
 static inline void write16(uint32_t address, uint16_t value)
@@ -1224,7 +1222,7 @@ int Game_DosRealInterrupt(uint8_t vector, Game_DosRegs *regs, int ds, int es)
     int ran;
 
     if (!vector_in_dos_memory(target)) return 0;
-    if (memory == NULL) memory = Game_DosMemPtr(0, LOW_END);
+    if (memory == NULL) memory = Game_DosMemPtr(0, DOS_LOW_END);
     if (memory == NULL) return 0;
 
     memset(&cpu, 0, sizeof(cpu));

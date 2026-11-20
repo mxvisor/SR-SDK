@@ -193,7 +193,7 @@ int Game_DosRuntimeInit(uint32_t first_free)
 {
     if (Game_FilesInit() != 0) return -1;
     if (Game_DosMemInit(first_free) != 0) {
-        fprintf(stderr, GAME_NAME ": no DOS memory at the guest's addresses 0-%Xh (the guest window has no low memory of its own)\n", DOS_VGA_ADDRESS + DOS_VGA_SIZE);
+        fprintf(stderr, GAME_NAME ": no DOS memory at the guest's addresses 0-%Xh (the guest window has no low memory of its own)\n", DOS_LOW_END);
         return -1;
     }
     Game_FrameBuffer = Game_DosMemPtr(DOS_VGA_ADDRESS, DOS_VGA_SIZE);

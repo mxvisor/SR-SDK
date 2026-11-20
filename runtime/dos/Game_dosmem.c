@@ -32,7 +32,6 @@
 
 uint32_t Game_DosMemLastBlock;
 
-#define DOS_LOW_END (DOS_VGA_ADDRESS + DOS_VGA_SIZE)
 #define POOL_SIZE (DOS_MEMORY_END - DOS_PSP_ADDRESS)
 
 static uint8_t *pool;

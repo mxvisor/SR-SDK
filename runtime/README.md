@@ -28,7 +28,7 @@ is built for 64-bit hosts only (`PTROFS_64BIT`).
 The low memory is the same for every game, DOS or Windows: reserved with no access,
 so a NULL pointer faults, and the part a game needs becomes memory (zeros) with
 `commit_guest_low(size)`: the DOS memory of a DOS game (`dos/Game_dosmem.c`,
-the PSP at 10000h and the VGA window at A0000h at their own addresses), the data of
+the PSP at 10000h and the VGA aperture A0000h..BFFFFh at their own addresses), the data of
 a `guest_data_in_memory` game, the page 0 of Windows 9x (`GAME_GUEST_PAGE0`). C code
 turns a guest address into a pointer and back with `GAME_GUEST32_TO_PTR` /
 `GAME_PTR_TO_GUEST32`, or `GUEST_MEM` / `GUEST_ADDR` when 0 has to stay NULL
