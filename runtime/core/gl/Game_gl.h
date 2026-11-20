@@ -41,6 +41,16 @@
 #define glClearDepth glClearDepthf
 #else
 #include <glad/glad.h>
+/* Display_Antialiasing=off|on|2|4|8|16 of the config file; 0 if the value is
+ * unknown */
+int Game_GlSetAntialiasing(const char *value);
+/* the samples per pixel the setting asks of a 3D scene on OpenGL (Direct3D on
+ * OpenGL, Glide's buffers), 0 for none (<GAME>_ANTIALIASING wins); a Direct3D
+ * game's own D3DRENDERSTATE_ANTIALIAS takes 4 */
+int Game_GlAntialiasing(void);
+/* the item "Antialiasing" of the port's panel (a d3d_gl=yes or glide=yes build) */
+void Game_GlAntialiasingOsdItems(void);
+
 #endif
 
 /* SDL_GL_CreateContext, then glad; GL 2.0 with frame buffer objects (GLES
@@ -107,5 +117,15 @@ void Game_GlPresentFiltered(SDL_Window *window, GLuint tex,
 void Game_GlPresentAspect(SDL_Window *window, GLuint tex, int width, int height,
                           int aspect_w, int aspect_h, int origin_upper_left,
                           int linear_filter, int shader);
+
+/* Display_Antialiasing=off|on|2|4|8|16 of the config file; 0 if the value is
+ * unknown */
+int Game_GlSetAntialiasing(const char *value);
+/* the samples per pixel the setting asks of a 3D scene on OpenGL (Direct3D on
+ * OpenGL, Glide's buffers), 0 for none (<GAME>_ANTIALIASING wins); a Direct3D
+ * game's own D3DRENDERSTATE_ANTIALIAS takes 4 */
+int Game_GlAntialiasing(void);
+/* the item "Antialiasing" of the port's panel (a d3d_gl=yes or glide=yes build) */
+void Game_GlAntialiasingOsdItems(void);
 
 #endif

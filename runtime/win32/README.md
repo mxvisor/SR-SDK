@@ -4,7 +4,7 @@
 |---|---|
 | `platform.h`, `X86_FS_mem.c`, `llasm/` | what every port of a Windows original needs: the guest's `fs:` (the TIB), the CPU glue (`asm-cpu.c`) |
 | `winapi/` | the Win32 API layer: kernel32, user32, gdi32, DirectDraw, Direct3D, DirectInput, DirectSound, winmm, MCI, MIDI output, avifile, msvfw, the registry and the game's config file; `WinApi-runtime.c` (start-up, data and write roots, the vfs, file handles, the disc, CD audio), `Game_RuntimeGlue.c`; `winapi/llasm/` is its llasm glue. `winapi=no` of `game.cfg` leaves it out |
-| `glide/` | 3dfx Glide 2 on OpenGL (`glide=yes`) |
+| `glide/` | the host of the Glide layer (`runtime/core/glide`, `glide=yes`): DirectDraw's window and retrace |
 | `gl/` | Direct3D on OpenGL (`d3d_gl=yes`) |
 
 ## Settings

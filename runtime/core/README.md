@@ -9,7 +9,13 @@ leaves it out with `runtime_skip=` of its `game.cfg`.
   (`Game_WindowCreate`, `Game_RunOnMain`);
 - `display/`, `input/`, `audio/`: the default window ([`../README.md`](../README.md#the-window)),
   input and sound of a port (`pc.c` each); `gl/`: the OpenGL that shows the picture, with its
-  filters (xBR);
+  filters (xBR), and `Display_Antialiasing` of a 3D scene on it;
+- `glide/`: 3dfx Glide 2.x on OpenGL (`glide=yes` of `game.cfg`): `Glide2x.c`, the names a program
+  looks up (`Glide2x-proc.c`), the bridges (`llasm/`; `glide2x.llinc` declares them for a DOS
+  program's `external_procedures.sci`); the window and the retrace come from
+  `runtime/<platform>/glide/Glide2x-host.c` (`Glide2x-host.h`);
+- `Game_retrace.c`, `.h`: the vertical retrace of a renderer without a VGA (DirectDraw, Glide), a
+  clock of its mode's refresh rate, and `<GAME>_FPS=1`;
 - `Game_ui.c`, `.h`: the port's own screen interface over the game's picture: the touch gamepad,
   one client (the window menu, a dialog) and the on-screen display, drawn after the picture;
 - `Game_osd.c`, `.h`, `VKfont2.h`, `Game_font_cyr.h`: the port's panel and its font (the

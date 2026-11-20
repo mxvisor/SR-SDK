@@ -49,5 +49,10 @@ void Game_Display_Destroy(void);
 void Game_Display_Flip(void);
 /* on the flip thread, as it ends: what Game_Display_Flip made there */
 void Game_Display_FlipEnd(void);
+/* the game's thread, a DOS game's Glide (glide=yes): the window and the OpenGL
+ * context of display/pc.c, let go by the flip thread, which shows nothing until
+ * Reclaim (the context let go by the caller first); NULL if there is none */
+void *Game_Display_Yield(void);
+void Game_Display_Reclaim(void);
 
 #endif /* _MAIN_H_INCLUDED_ */

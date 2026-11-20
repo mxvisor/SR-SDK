@@ -42,6 +42,8 @@
  * The palette is the game's DAC in 8-bit levels, set by the port 3C9h through
  * Set_Palette_Value (Game_dosvga.c) or by the Win32 palette calls.
  *
+ * A DOS game's Glide (glide=yes) draws in the same window, with the same
+ * OpenGL context, while it has its 3D mode (Game_Display_Yield).
  * A Win32 game draws in a window of its own (WinApi-ddraw.c); the one made here
  * stays hidden, because shown it would be a second, black window that covers
  * the game and takes the mouse.
@@ -119,6 +121,73 @@ static void gl_flip(void)
     Game_OsdFrame(gl_width, gl_height, "OpenGL");
     /* mode 13h has non-square pixels made for a 4:3 monitor */
     Game_GlPresentAspect(Game_Window, gl_texture, gl_width, gl_height, 4, 3, 1, 0, Game_GlFilter());
+}
+#endif
+
+#if defined(GAME_GLIDE) && !defined(GAME_WINAPI)
+/* A DOS game's Glide (runtime/dos/glide) draws in Game_Window from the game's
+ * thread, as a 3dfx card took the monitor from the VGA: it asks for the window
+ * (Game_Display_Yield), and this thread, at its next frame, makes its OpenGL if
+ * it has none yet, lets the context go and shows nothing until
+ * Game_Display_Reclaim; then it takes the context back.  The one context goes
+ * from thread to thread: the caches of Game_gl.c keep to it, and EGL lets a
+ * window be current in one context only.  yield_asked is the number of the
+ * Game_Display_Yield that holds the window, 0 when none does. */
+static SDL_atomic_t yield_asked;
+static int yield_count;             /* the game's thread's */
+static SDL_sem *yield_done;
+static SDL_GLContext yield_context;
+static int yielded;                 /* the flip thread's: the number it answered */
+
+void *Game_Display_Yield(void)
+{
+    if (yield_done == NULL) yield_done = SDL_CreateSemaphore(0);
+    if (yield_done == NULL) return NULL;
+    if (++yield_count == 0) yield_count = 1;
+    SDL_AtomicSet(&yield_asked, yield_count);
+    for (;;)
+    {
+        Game_RequestFlip();
+        if (SDL_SemWaitTimeout(yield_done, 100) == 0) return yield_context;
+        if (Thread_Exit) return NULL;
+    }
+}
+
+void Game_Display_Reclaim(void)
+{
+    SDL_AtomicSet(&yield_asked, 0);
+    Game_RequestFlip();
+}
+
+/* the flip thread: 1 while the window is Glide's */
+static int glide_holds(void)
+{
+    const int asked = SDL_AtomicGet(&yield_asked);
+
+    if (asked != 0)
+    {
+        if (asked != yielded)
+        {
+            if (gl_context == NULL) gl_create();
+            if ((gl_context != NULL) && (SDL_GL_GetCurrentContext() == gl_context)) SDL_GL_MakeCurrent(Game_Window, NULL);
+            yield_context = gl_context;
+            yielded = asked;
+            SDL_SemPost(yield_done);
+        }
+        return 1;
+    }
+    if (yielded != 0)
+    {
+        int tries;
+
+        yielded = 0;
+        /* Glide let it go before Game_Display_Reclaim */
+        for (tries = 0; (gl_context != NULL) && (SDL_GL_MakeCurrent(Game_Window, gl_context) != 0) && (tries < 500); tries++)
+        {
+            SDL_Delay(1);
+        }
+    }
+    return 0;
 }
 #endif
 
@@ -288,6 +357,9 @@ void Game_Display_Flip(void)
 #endif
 #if !defined(GAME_WINAPI)
     if (Game_Window == NULL) return;
+#if defined(GAME_GLIDE)
+    if (glide_holds()) return;
+#endif
     if ((gl_context == NULL) && (gl_create() != 0)) return;
     gl_flip();
 #endif
@@ -299,6 +371,10 @@ void Game_Display_FlipEnd(void)
 #if !defined(GAME_WINAPI)
     if (gl_context != NULL)
     {
+#if defined(GAME_GLIDE)
+        /* not the flip thread's while Glide holds it */
+        if (SDL_GL_GetCurrentContext() != gl_context) SDL_GL_MakeCurrent(Game_Window, gl_context);
+#endif
         if (gl_texture != 0) glDeleteTextures(1, &gl_texture);
         SDL_GL_MakeCurrent(Game_Window, NULL);
         SDL_GL_DeleteContext(gl_context);

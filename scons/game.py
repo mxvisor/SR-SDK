@@ -243,11 +243,12 @@ RUNTIME_DIRS = [RUNTIME_CORE, os.path.join(SDK_ROOT, 'runtime', PLATFORM)]
 WINAPI = PLATFORM == 'win32' and CFG.get('winapi', 'yes') != 'no'
 if WINAPI:
     RUNTIME_DIRS.append(os.path.join(RUNTIME_DIRS[1], 'winapi'))
-# runtime/win32/glide/ is Glide 2.x (glide2x.dll), drawn in the window of the
-# winapi layer's DirectDraw: for a game that says glide=yes in game.cfg.
-GLIDE = WINAPI and CFG.get('glide', 'no') == 'yes'
+# runtime/core/glide/ is Glide 2.x (glide2x.dll of Windows, glide2x.ovl of DOS)
+# on OpenGL, for a game that says glide=yes in game.cfg; runtime/<platform>/glide/
+# gives it the window (the winapi layer's DirectDraw, or the DOS display's).
+GLIDE = (WINAPI or PLATFORM == 'dos') and CFG.get('glide', 'no') == 'yes'
 if GLIDE:
-    RUNTIME_DIRS.append(os.path.join(RUNTIME_DIRS[1], 'glide'))
+    RUNTIME_DIRS += [os.path.join(RUNTIME_CORE, 'glide'), os.path.join(RUNTIME_DIRS[1], 'glide')]
 # OpenGL in the SDK: runtime/core/gl/ (glad, a context on an SDL window,
 # shaders, frame buffer objects, the scaled present), plus the gl/ directory
 # of the platform (the winapi Direct3D backend, which also shows DirectDraw's
@@ -262,7 +263,7 @@ SDK_LLASM_DIRS = [os.path.join(RUNTIME_DIRS[0], 'llasm'), os.path.join(RUNTIME_D
 if WINAPI:
     SDK_LLASM_DIRS.append(os.path.join(RUNTIME_DIRS[1], 'winapi', 'llasm'))
 if GLIDE:
-    SDK_LLASM_DIRS.append(os.path.join(RUNTIME_DIRS[1], 'glide', 'llasm'))
+    SDK_LLASM_DIRS.append(os.path.join(RUNTIME_CORE, 'glide', 'llasm'))
 SDK_LLASM_DIRS = [path for path in SDK_LLASM_DIRS if os.path.isdir(path)]
 LLASM_INC_DIRS = [LLASM_SRC_DIR] + SDK_LLASM_DIRS + [LLASM_SUPPORT]
 

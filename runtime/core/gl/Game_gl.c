@@ -795,3 +795,87 @@ void Game_GlPresentAspect(SDL_Window *window, GLuint tex, int width, int height,
     present_texture(window, tex, width, height, aspect_w, aspect_h, origin_upper_left, linear_filter, shader);
 }
 
+/* Display_Antialiasing of the config file: the samples per pixel of a 3D scene on
+ * OpenGL (Direct3D on OpenGL, Glide; 0 off); <GAME>_ANTIALIASING overrides it */
+static int gl_cfg_antialiasing;
+
+int Game_GlSetAntialiasing(const char *value)
+{
+    int n = 0;
+
+    if (strcasecmp(value, "off") == 0) n = 0;
+    else if (strcasecmp(value, "on") == 0) n = 4;
+    else if ((sscanf(value, "%i", &n) != 1) || ((n != 2) && (n != 4) && (n != 8) && (n != 16))) return 0;
+    gl_cfg_antialiasing = n;
+    return 1;
+}
+
+int Game_GlAntialiasing(void)
+{
+    const char *e = getenv(GAME_ENV("ANTIALIASING"));
+    if (e != NULL) return (strcasecmp(e, "on") == 0) ? 4 : atoi(e);
+    return gl_cfg_antialiasing;
+}
+
+/* the item of the port's panel, saved as Display_Antialiasing; the buffers are
+ * made again before the next frame */
+static const int aa_values[] = { 0, 2, 4, 8 };
+#define AA_VALUES (int)(sizeof(aa_values) / sizeof(aa_values[0]))
+
+static int aa_index(void)
+{
+    int i;
+    for (i = AA_VALUES - 1; i > 0 && aa_values[i] > gl_cfg_antialiasing; i--) ;
+    return i;
+}
+
+static int aa_item_active(void)
+{
+    return getenv(GAME_ENV("ANTIALIASING")) == NULL;
+}
+
+static void aa_item_press(void)
+{
+    gl_cfg_antialiasing = aa_values[(aa_index() + 1) % AA_VALUES];
+}
+
+static void aa_item_step(int dir)
+{
+    int i = aa_index() + dir;
+    if (i >= 0 && i < AA_VALUES) gl_cfg_antialiasing = aa_values[i];
+}
+
+static const char *aa_item_state(void)
+{
+    static char name[16];
+    const char *e = getenv(GAME_ENV("ANTIALIASING"));
+
+    if (e != NULL) return e;
+    if (gl_cfg_antialiasing == 0) return "off";
+    snprintf(name, sizeof(name), "%d", gl_cfg_antialiasing);
+    return name;
+}
+
+static int aa_item_count(void)
+{
+    return AA_VALUES;
+}
+
+static const char *aa_item_value(int index)
+{
+    static const char *const names[] = { "off", "2", "4", "8" };
+    return names[index];
+}
+
+static void aa_item_choose(int index)
+{
+    gl_cfg_antialiasing = aa_values[index];
+}
+
+static const Game_OsdItem aa_item = { "Antialiasing", aa_item_active, aa_item_press, aa_item_state, "Display_Antialiasing", aa_item_step,
+                                      aa_item_count, aa_item_value, aa_item_choose };
+
+void Game_GlAntialiasingOsdItems(void)
+{
+    Game_OsdAddItem(&aa_item);
+}

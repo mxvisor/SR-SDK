@@ -1,0 +1,109 @@
+;;
+;;  Copyright (C) 2026 mxvisor
+;;
+;;  Permission is hereby granted, free of charge, to any person obtaining a copy of
+;;  this software and associated documentation files (the "Software"), to deal in
+;;  the Software without restriction, including without limitation the rights to
+;;  use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+;;  of the Software, and to permit persons to whom the Software is furnished to do
+;;  so, subject to the following conditions:
+;;
+;;  The above copyright notice and this permission notice shall be included in all
+;;  copies or substantial portions of the Software.
+;;
+;;  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+;;  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+;;  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+;;  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+;;  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+;;  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+;;  SOFTWARE.
+;;
+
+;; The bridges of the Glide layer (Glide2x-asm.llasm), for the translated code
+;; of a program that calls them by name: a DOS program's external_procedures.sci
+;; routes the stubs it bound to glide2x.ovl to them (a Win32 one's imports of
+;; glide2x.dll come through its own extern.llinc).  The list is that of
+;; Glide2x-proc.c.
+
+proc grAADrawLine_asm2c external
+proc grAADrawPoint_asm2c external
+proc grAADrawPolygon_asm2c external
+proc grAADrawPolygonVertexList_asm2c external
+proc grAADrawTriangle_asm2c external
+proc grAlphaBlendFunction_asm2c external
+proc grAlphaCombine_asm2c external
+proc grAlphaTestFunction_asm2c external
+proc grAlphaTestReferenceValue_asm2c external
+proc grBufferClear_asm2c external
+proc grBufferNumPending_asm2c external
+proc grBufferSwap_asm2c external
+proc grChromakeyMode_asm2c external
+proc grChromakeyValue_asm2c external
+proc grClipWindow_asm2c external
+proc grColorCombine_asm2c external
+proc grConstantColorValue_asm2c external
+proc grCullMode_asm2c external
+proc grDepthBiasLevel_asm2c external
+proc grDepthBufferFunction_asm2c external
+proc grDepthBufferMode_asm2c external
+proc grDepthMask_asm2c external
+proc grDitherMode_asm2c external
+proc grDrawLine_asm2c external
+proc grDrawPlanarPolygon_asm2c external
+proc grDrawPoint_asm2c external
+proc grDrawPolygon_asm2c external
+proc grDrawPolygonVertexList_asm2c external
+proc grDrawTriangle_asm2c external
+proc grFogColorValue_asm2c external
+proc grFogMode_asm2c external
+proc grFogTable_asm2c external
+proc grGammaCorrectionValue_asm2c external
+proc grGlideGetState_asm2c external
+proc grGlideGetVersion_asm2c external
+proc grGlideInit_asm2c external
+proc grGlideSetState_asm2c external
+proc grGlideShutdown_asm2c external
+proc grHints_asm2c external
+proc grLfbConstantAlpha_asm2c external
+proc grLfbConstantDepth_asm2c external
+proc grLfbLock_asm2c external
+proc grLfbReadRegion_asm2c external
+proc grLfbUnlock_asm2c external
+proc grLfbWriteRegion_asm2c external
+proc grRenderBuffer_asm2c external
+proc grSstControl_asm2c external
+proc grSstIdle_asm2c external
+proc grSstIsBusy_asm2c external
+proc grSstOrigin_asm2c external
+proc grSstQueryBoards_asm2c external
+proc grSstQueryHardware_asm2c external
+proc grSstScreenHeight_asm2c external
+proc grSstScreenWidth_asm2c external
+proc grSstSelect_asm2c external
+proc grSstStatus_asm2c external
+proc grSstVRetraceOn_asm2c external
+proc grSstWinClose_asm2c external
+proc grSstWinOpen_asm2c external
+proc grTexCalcMemRequired_asm2c external
+proc grTexClampMode_asm2c external
+proc grTexCombine_asm2c external
+proc grTexCombineFunction_asm2c external
+proc grTexDownloadMipMap_asm2c external
+proc grTexDownloadTable_asm2c external
+proc grTexFilterMode_asm2c external
+proc grTexLodBiasValue_asm2c external
+proc grTexMaxAddress_asm2c external
+proc grTexMinAddress_asm2c external
+proc grTexMipMapMode_asm2c external
+proc grTexSource_asm2c external
+proc guAlphaSource_asm2c external
+proc guColorCombineFunction_asm2c external
+proc guDrawTriangleWithClip_asm2c external
+proc guFogGenerateExp_asm2c external
+proc guTexAllocateMemory_asm2c external
+proc guTexCombineFunction_asm2c external
+proc guTexDownloadMipMap_asm2c external
+proc guTexMemQueryAvail_asm2c external
+proc guTexMemReset_asm2c external
+proc guTexSource_asm2c external

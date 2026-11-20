@@ -526,7 +526,7 @@ static void scene_upload(struct IDirectDrawSurface_c *target)
 /* the samples the scene wants: the setting's, else 4 when the game asks */
 static int scene_samples(void)
 {
-    int n = Winapi_Direct3DAntialiasing();
+    int n = Game_GlAntialiasing();
     if (n == 0 && gl_state[RS_ANTIALIAS] != 0) n = 4;
     return n;
 }

@@ -151,16 +151,16 @@ struct SDL_Window *Winapi_ScreenOpenGL(uint32_t width, uint32_t height);
 void Winapi_EarlyWindow(uint32_t width, uint32_t height);
 void Winapi_ScreenCloseGL(void);
 
-/* The vertical retrace, from a clock of the display mode's refresh rate (60 Hz until
- * a mode names one): Start sets the rate, In says whether the clock is in the retrace,
- * Wait sleeps until the next one begins (at once when it is in one), Flip queues a flip
- * for the next retrace: it waits only while the last flip is not shown yet */
+/* The vertical retrace, from the clock of Game_retrace.c (60 Hz until a mode names a
+ * rate): Start sets the rate, In says whether the clock is in the retrace (a palette
+ * change waiting for it is shown), Wait sleeps until the next one begins (at once when it
+ * is in one), Flip queues a flip for the next retrace: it waits only while the last flip
+ * is not shown yet, and not at all after a read of a file by the thread (a loading
+ * screen) */
 void Winapi_RetraceStart(double hz);
 int Winapi_RetraceIn(void);
 void Winapi_RetraceWait(void);
 void Winapi_RetraceFlip(void);
-/* <GAME>_FPS=1: one more frame shown (DirectDraw's present, Glide's swap) */
-void Winapi_CountFrame(void);
 
 #ifdef __cplusplus
 }

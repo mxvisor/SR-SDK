@@ -22,14 +22,14 @@
  *
  */
 
-/* Glide 2.x (glide2x.dll) of a Windows original: a software renderer into a
- * 16-bit frame buffer, shown in the window of the DirectDraw layer. Only what
- * the ports need so far; see Glide2x.c for what is left out. */
+/* Glide 2.x of a 3dfx original (glide2x.dll of Windows, glide2x.ovl of DOS) on
+ * OpenGL, in the window the platform gives (Glide2x-host.h). Only what the
+ * ports need so far; see Glide2x.c for what is left out. */
 
 #if !defined(_GLIDE2X_H_INCLUDED_)
 #define _GLIDE2X_H_INCLUDED_
 
-#include "platform.h"
+#include "Game_defs.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -46,6 +46,7 @@ uint32_t CCALL grSstQueryHardware_c(void *hwconfig);
 uint32_t CCALL grSstSelect_c(uint32_t which_sst);
 uint32_t CCALL grSstWinOpen_c(uint32_t hWnd, uint32_t resolution, uint32_t refresh, uint32_t color_format, uint32_t origin, uint32_t nColBuffers, uint32_t nAuxBuffers);
 uint32_t CCALL grSstWinClose_c(void);
+uint32_t CCALL grSstOrigin_c(uint32_t origin);
 uint32_t CCALL grSstIdle_c(void);
 uint32_t CCALL grSstVRetraceOn_c(void);
 uint32_t CCALL grBufferClear_c(uint32_t color, uint32_t alpha, uint32_t depth);
@@ -117,6 +118,7 @@ uint32_t CCALL guTexMemReset_c(void);
 uint32_t CCALL guTexAllocateMemory_c(uint32_t tmu, uint32_t odd_even_mask, uint32_t width, uint32_t height, uint32_t format, uint32_t mm_mode, uint32_t smallest_lod, uint32_t largest_lod, uint32_t aspect, uint32_t s_clamp_mode, uint32_t t_clamp_mode, uint32_t minfilter_mode, uint32_t magfilter_mode, uint32_t lod_bias, uint32_t trilinear);
 uint32_t CCALL guTexDownloadMipMap_c(uint32_t mmid, void *src, void *nccTable);
 uint32_t CCALL guTexSource_c(uint32_t mmid);
+uint32_t CCALL guTexMemQueryAvail_c(uint32_t tmu);
 uint32_t CCALL guDrawTriangleWithClip_c(void *a, void *b, void *c);
 uint32_t CCALL grAADrawTriangle_c(void *a, void *b, void *c, uint32_t ab_antialias, uint32_t bc_antialias, uint32_t ca_antialias);
 uint32_t CCALL grAlphaTestFunction_c(uint32_t function);

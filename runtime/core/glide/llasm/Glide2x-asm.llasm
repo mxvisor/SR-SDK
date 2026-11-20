@@ -814,3 +814,23 @@ proc grTexMipMapMode_asm2c public
         Call_Asm_Return 3
 
 endp ; end procedure grTexMipMapMode_asm2c
+
+func grSstOrigin_c origin
+
+proc grSstOrigin_asm2c public
+
+        Call_Asm_Stack1 grSstOrigin_c
+
+        Call_Asm_Return 1
+
+endp ; end procedure grSstOrigin_asm2c
+
+func guTexMemQueryAvail_c tmu
+
+proc guTexMemQueryAvail_asm2c public
+
+        Call_Asm_Stack1 guTexMemQueryAvail_c
+
+        Call_Asm_Return 1
+
+endp ; end procedure guTexMemQueryAvail_asm2c

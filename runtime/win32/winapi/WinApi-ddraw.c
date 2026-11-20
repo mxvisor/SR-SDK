@@ -44,6 +44,7 @@
 #include "Game_thread.h"
 #include "Game_ui.h"
 #include "Game_osd.h"
+#include "Game_retrace.h"
 
 /* GAME_WINAPI_TOUCH_GAMEPAD 1 (WinApi-user32.c): on Android every mode fills a
  * 4:3 display, as on the monitor of the game's time (320x200 is not 4:3 in
@@ -420,55 +421,9 @@ void Winapi_SurfaceToBgra(struct IDirectDrawSurface_c *prim, uint32_t *dst, int 
 }
 
 
-/* <GAME>_FPS=1 prints to stderr, every 2 seconds: the presented frames per second,
- * the flips per second and the time the game waited for the retrace (ms per second) */
-static uint32_t fps_flips;
-static uint64_t fps_waited;   /* in performance counter ticks */
-
-void Winapi_CountFrame(void)
-{
-    static int enabled = -1;
-    static uint32_t t0, frames;
-    uint32_t now;
-
-    if (enabled < 0)
-    {
-        const char *e = getenv(GAME_ENV("FPS"));
-        enabled = (e != NULL) && (e[0] == '1');
-    }
-    if (!enabled) return;
-    now = SDL_GetTicks();
-    if (frames == 0)
-    {
-        t0 = now;
-        fps_flips = 0;
-        fps_waited = 0;
-    }
-    frames++;
-    if (now - t0 >= 2000)
-    {
-        double s = (now - t0) / 1000.0;
-
-        fprintf(stderr, "FPS: %.1f (flips %.1f, waited for the retrace %.0f ms/s)\n", (frames - 1) / s,
-                fps_flips / s, fps_waited * 1000.0 / (double)SDL_GetPerformanceFrequency() / s);
-        frames = 0;
-    }
-}
-
-/* ---- the vertical retrace, from a clock of the display mode's refresh rate ----
- * A flip of DirectDraw (and 3dfx's grBufferSwap when it is asked to) is shown at the next
- * retrace; the caller goes on at once, and only a flip while the last one is not shown yet
- * waits for it. A game that draws as fast as it can is held at the rate of its monitor, as
- * on the machines it was made for, and one that needs a little more than a refresh period
- * for a frame loses no more than that. The clock counts the mode's rate (60 Hz when the
- * game names none), not the host display's.
+/* The vertical retrace of DirectDraw and Glide: the clock of Game_retrace.c.
  * A flip after the flipping thread read a file does not wait: a loading screen flips after
  * every step of the loading, and the disc of its time, not the monitor, was what held it. */
-#define RETRACE_PART 0.05   /* the part of a refresh period that counts as the retrace */
-
-static double retrace_hz = 60.0;
-static uint64_t retrace_base;
-static uint64_t retrace_shown;   /* the retrace that shows the last flip */
 
 /* A palette change shows at the next retrace, as the flip asked for just after it does: a
  * game that flips (a movie fading in) gets one frame for both. While the game flips (its last
@@ -479,63 +434,19 @@ static void palette_show(void);
 
 void Winapi_RetraceStart(double hz)
 {
-    retrace_hz = (hz >= 1.0) ? hz : 60.0;
-    retrace_base = SDL_GetPerformanceCounter();
-    retrace_shown = 0;
-}
-
-/* the position on the clock, in refresh periods */
-static double retrace_position(uint64_t now)
-{
-    if (retrace_base == 0) retrace_base = now;
-    return (double)(now - retrace_base) / (double)SDL_GetPerformanceFrequency() * retrace_hz;
-}
-
-/* the start of the first retrace after now */
-static uint64_t retrace_next(uint64_t now)
-{
-    double next = floor(retrace_position(now)) + 1.0;
-    return retrace_base + (uint64_t)(next / retrace_hz * (double)SDL_GetPerformanceFrequency());
-}
-
-static void retrace_sleep_until(uint64_t when)
-{
-    uint64_t start = SDL_GetPerformanceCounter(), now = start;
-    uint64_t ms;
-
-    if (now >= when) return;
-    ms = (when - now) * 1000 / SDL_GetPerformanceFrequency();
-    if (ms > 1) SDL_Delay((uint32_t)(ms - 1));
-    while ((now = SDL_GetPerformanceCounter()) < when) SDL_Delay(0);
-    fps_waited += now - start;
-}
-
-/* the game flips: its last flip is shown at most two refresh periods ago */
-static int retrace_flipping(uint64_t now)
-{
-    return (retrace_shown != 0) &&
-           (now < retrace_shown + (uint64_t)(2.0 / retrace_hz * (double)SDL_GetPerformanceFrequency()));
+    Game_RetraceStart(hz);
 }
 
 int Winapi_RetraceIn(void)
 {
-    double pos;
-
     palette_show();
-    pos = retrace_position(SDL_GetPerformanceCounter());
-    return (pos - floor(pos)) < RETRACE_PART;
+    return Game_RetraceIn();
 }
 
 void Winapi_RetraceWait(void)
 {
-    uint64_t now;
-
     palette_show();
-    now = SDL_GetPerformanceCounter();
-    double pos = retrace_position(now);
-
-    if ((pos - floor(pos)) < RETRACE_PART) return;
-    retrace_sleep_until(retrace_next(now));
+    Game_RetraceWait();
 }
 
 void Winapi_RetraceFlip(void)
@@ -543,17 +454,15 @@ void Winapi_RetraceFlip(void)
     static uint32_t reads;
     uint32_t now_reads = Winapi_FileReadsOfThread();
 
-    fps_flips++;
     /* the last flip is not shown yet */
-    if (now_reads == reads) retrace_sleep_until(retrace_shown);
+    Game_RetraceFlip(now_reads == reads);
     reads = now_reads;
-    retrace_shown = retrace_next(SDL_GetPerformanceCounter());
 }
 
 static void Present(struct IDirectDraw_c *dd)
 {
     palette_pending = 0;
-    Winapi_CountFrame();
+    Game_CountFrame();
     /* Direct3D's picture too: WinApi-d3dgl.c draws into the primary's mirror */
     if ((dd->Primary != NULL) && (dd->Window != NULL)) Winapi_D3dGLPresent(dd->Primary, dd->Window);
 }
@@ -2207,7 +2116,7 @@ uint32_t CCALL IDirectDrawPalette_SetEntries_c(struct IDirectDrawPalette_c *lpTh
 
 static void palette_show(void)
 {
-    if (palette_pending && (winapi_dd_screen != NULL) && !retrace_flipping(SDL_GetPerformanceCounter()))
+    if (palette_pending && (winapi_dd_screen != NULL) && !Game_RetraceFlipping())
     {
         Present(winapi_dd_screen);
     }

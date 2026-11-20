@@ -46,6 +46,7 @@
 #include "CLIB.h"
 #include "Game_hooks.h"
 #include "WinApi-d3d.h"
+#include "Game_gl.h"
 #ifdef GAME_GLIDE
 #include "Glide2x.h"
 #endif
@@ -186,7 +187,7 @@ uint32_t CCALL GetCommandLineA_c(void)
 #ifdef GAME_DIRECT3D_ANTIALIAS_ARG
         /* the game's own switch of the antialiasing (D3DRENDERSTATE_ANTIALIAS),
          * given with Display_Antialiasing on */
-        if (Winapi_Direct3DEnabled() && (Winapi_Direct3DAntialiasing() != 0)) strcat(text, " " GAME_DIRECT3D_ANTIALIAS_ARG);
+        if (Winapi_Direct3DEnabled() && (Game_GlAntialiasing() != 0)) strcat(text, " " GAME_DIRECT3D_ANTIALIAS_ARG);
 #endif
     }
     return GUEST_ADDR(winapi_command_line);

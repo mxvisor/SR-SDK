@@ -40,6 +40,9 @@
 #ifdef GAME_WINAPI
 #include "WinApi-d3d.h"
 #endif
+#if defined(GAME_WINAPI) || defined(GAME_GLIDE)
+#include "Game_gl.h"
+#endif
 #include "main.h"
 #include "display.h"
 #include "audio.h"
@@ -231,10 +234,12 @@ static void read_config(void)
             // <GAME>_D3D and <GAME>_D3D_GL win (WinApi-d3d.c)
             if (!Winapi_Direct3DSetMode(param)) fprintf(stderr, GAME_NAME ": unknown 3D mode: %s\n", param);
         }
+#endif
+#if defined(GAME_WINAPI) || defined(GAME_GLIDE)
         else if ( strcasecmp(str, "Display_Antialiasing") == 0 ) // str equals "Display_Antialiasing"
         {
             // the multisampling of the Direct3D scene on OpenGL and of Glide; <GAME>_ANTIALIASING wins
-            if (!Winapi_Direct3DSetAntialiasing(param)) fprintf(stderr, GAME_NAME ": unknown antialiasing: %s\n", param);
+            if (!Game_GlSetAntialiasing(param)) fprintf(stderr, GAME_NAME ": unknown antialiasing: %s\n", param);
         }
 #endif
         else if ( strcasecmp(str, "Music") == 0 ) // str equals "Music"

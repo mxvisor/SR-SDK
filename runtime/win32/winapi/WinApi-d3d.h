@@ -44,14 +44,6 @@ int Winapi_Direct3DEnabled(void);
 /* the config file's 3D=direct3d|software|off; 0 if the value is unknown */
 int Winapi_Direct3DSetMode(const char *mode);
 
-/* the config file's Display_Antialiasing=off|on|2|4|8|16; 0 if the value is unknown */
-int Winapi_Direct3DSetAntialiasing(const char *value);
-/* the samples per pixel the setting asks of the GL scene, 0 for none
- * (<GAME>_ANTIALIASING wins); the game's own D3DRENDERSTATE_ANTIALIAS takes 4;
- * Glide's buffers take it too */
-int Winapi_Direct3DAntialiasing(void);
-/* the item "Antialiasing" of the port's panel (a d3d_gl=yes or glide=yes build) */
-void Winapi_Direct3DOsdItems(void);
 
 struct SDL_Window;
 

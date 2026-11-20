@@ -82,6 +82,7 @@
     X(grSstControl) \
     X(grSstIdle) \
     X(grSstIsBusy) \
+    X(grSstOrigin) \
     X(grSstQueryBoards) \
     X(grSstQueryHardware) \
     X(grSstScreenHeight) \
@@ -110,6 +111,7 @@
     X(guTexAllocateMemory) \
     X(guTexCombineFunction) \
     X(guTexDownloadMipMap) \
+    X(guTexMemQueryAvail) \
     X(guTexMemReset) \
     X(guTexSource)
 

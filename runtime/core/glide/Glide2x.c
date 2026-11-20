@@ -31,7 +31,9 @@
  * lock gives the guest an RGB565 shadow of a buffer, with the stride of a
  * Voodoo's LFB (2048 bytes) in memory it can address: a lock reads the buffer
  * into it, the unlock of a write lock puts it back. grBufferSwap shows the
- * front buffer scaled to the window, which the DirectDraw layer makes.
+ * front buffer scaled to the window, which the platform gives
+ * (runtime/<platform>/glide/Glide2x-host.c: the DirectDraw layer's of a Win32
+ * game, the DOS display's of a DOS one).
  * The picture is 4:3, as a Voodoo's monitor showed every mode (640x400 has
  * pixels 1.2 times as high as wide); the window opens at the mode's width,
  * 4:3. With Display_3D_Resolution=WxH (or <GAME>_3D_RESOLUTION) the colour
@@ -55,10 +57,9 @@
 #include <SDL.h>
 #include "Game_gl.h"
 #include "Glide2x.h"
-#include "WinApi-config.h"
+#include "Glide2x-host.h"
 #include "Game_memory.h"
-#include "WinApi-ddraw.h"
-#include "WinApi-d3d.h"
+#include "Game_retrace.h"
 #include "Game_osd.h"
 #include "Game_hooks.h"
 
@@ -82,7 +83,7 @@
 #define FXTRUE 1
 #define FXFALSE 0
 
-/* of Game_vars.h, which cannot be included next to WinApi-config.h */
+/* of Game_vars.h */
 extern int Game_3DWidth, Game_3DHeight;
 
 #ifdef __cplusplus
@@ -1042,7 +1043,7 @@ static void ms_resolve(int pi)
 static void ms_create(uint32_t nbuf)
 {
     GLint max = 0;
-    int n = Winapi_Direct3DAntialiasing();
+    int n = Game_GlAntialiasing();
     uint32_t i;
 
     ms_asked = n;
@@ -1203,9 +1204,7 @@ static int gl_start(uint32_t nbuf)
     GLint max_size = 0;
 
     /* the window 4:3 */
-    gl_window = Winapi_ScreenOpenGL(scr_width, scr_width * 3 / 4);
-    if (gl_window == NULL) return 0;
-    gl_context = Game_GlCreateContext(gl_window, Display_VSync);
+    gl_context = Glide_HostOpen(scr_width, scr_width * 3 / 4, &gl_window);
     if (gl_context == NULL) goto fail;
     DEBUG("Glide: OpenGL %s, %s\n", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
 
@@ -1271,13 +1270,12 @@ static void gl_stop(void)
             textures[i].gltex = 0;
         }
         if (prog_draw != 0) glDeleteProgram(prog_draw);
-        SDL_GL_DeleteContext(gl_context);
+        Glide_HostClose(gl_context);
     }
     buffers_forget();
     prog_draw = 0;
     gl_context = NULL;
     gl_ok = 0;
-    if (gl_window != NULL) Winapi_ScreenCloseGL();
     gl_window = NULL;
     batch_n = 0;
 }
@@ -2036,6 +2034,15 @@ uint32_t CCALL grSstSelect_c(uint32_t which_sst)
     return 0;
 }
 
+/* where the row 0 of the screen is from now: the top (GR_ORIGIN_UPPER_LEFT) or the bottom */
+uint32_t CCALL grSstOrigin_c(uint32_t origin)
+{
+    gl_flush();
+    DEBUG("grSstOrigin: %u\n", origin);
+    buffer_origin = origin;
+    return 0;
+}
+
 uint32_t CCALL grSstWinOpen_c(uint32_t hWnd, uint32_t resolution, uint32_t refresh, uint32_t color_fmt, uint32_t origin, uint32_t nColBuffers, uint32_t nAuxBuffers)
 {
     static const uint16_t resolutions[][2] = {
@@ -2090,7 +2097,7 @@ uint32_t CCALL grSstWinOpen_c(uint32_t hWnd, uint32_t resolution, uint32_t refre
 
     if (!gl_start(num_color_buffers)) goto fail;
 
-    Winapi_RetraceStart((refresh < sizeof(refresh_rates)) ? refresh_rates[refresh] : 60);
+    Glide_HostRetraceStart((refresh < sizeof(refresh_rates)) ? refresh_rates[refresh] : 60);
     win_open = 1;
     reset_state();
     gl_release();
@@ -2146,9 +2153,9 @@ uint32_t CCALL grSstIdle_c(void)
 
 uint32_t CCALL grSstVRetraceOn_c(void)
 {
-    if (Winapi_RetraceIn()) return FXTRUE;
+    if (Glide_HostRetraceIn()) return FXTRUE;
     /* a program that polls for the retrace sleeps here instead of spinning */
-    Winapi_RetraceWait();
+    Glide_HostRetraceWait();
     return FXFALSE;
 }
 
@@ -2224,14 +2231,14 @@ uint32_t CCALL grBufferSwap_c(uint32_t swap_interval)
             gl_acquire();
             buffers_resize(width, height);
         }
-        else if (Winapi_Direct3DAntialiasing() != ms_asked)
+        else if (Game_GlAntialiasing() != ms_asked)
         {
             gl_acquire();
             ms_remake();
         }
     }
-    if (swap_interval > 0) Winapi_RetraceFlip();
-    Winapi_CountFrame();
+    if (swap_interval > 0) Glide_HostRetraceFlip();
+    Game_CountFrame();
 
     if (num_color_buffers > 1)
     {
@@ -2850,6 +2857,19 @@ uint32_t CCALL guTexAllocateMemory_c(uint32_t tmu, uint32_t odd_even_mask, uint3
     }
     t->used = 1;
     return num_textures++;
+}
+
+/* the texture memory of a TMU that guTexAllocateMemory has not given out */
+uint32_t CCALL guTexMemQueryAvail_c(uint32_t tmu)
+{
+    uint32_t i, used = 0;
+
+    DEBUG("guTexMemQueryAvail: %u\n", tmu);
+    for (i = 0; i < num_textures; i++)
+    {
+        if (textures[i].used) used += textures[i].data_size;
+    }
+    return (used < TMU_MEM_SIZE) ? TMU_MEM_SIZE - used : 0;
 }
 
 uint32_t CCALL guTexDownloadMipMap_c(uint32_t mmid, void *src, void *nccTable)

@@ -109,6 +109,12 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
   DMA, the IRQ at the end of a block, the mixer's volume), with the FM chip of `GAME_DOS_SB_OPL`;
   the card plays on the host's clock, as the PIT, and its output keeps a steady margin by the
   speed it is read at ([`PORTING_DOS.md`](../../PORTING_DOS.md));
+- `glide/Glide2x-host.c`: the host of the Glide layer (`runtime/core/glide`, `glide=yes`) for a
+  3dfx program (its `glide2x.ovl`, bound by the program itself, routed to the layer's bridges by
+  its `external_procedures.sci`): at `grSstWinOpen` the window and the OpenGL context of
+  `core/display/pc.c` go to the game's thread (`Game_Display_Yield`, the window at the mode's
+  size until the player resizes it), at `grSstWinClose` they come back, as a 3dfx card took the
+  monitor from the VGA and gave it back; the retrace is `core/Game_retrace.c`'s;
 - `Game_dosjoy.c`, `.h`: the game port (201h) and the BIOS joystick (INT 15h AH=84h) on the host's
   first gamepad (`core/Game_pad.c`): the left stick and the D-pad are joystick A, the right stick B, the
   buttons A, B, X, Y the four buttons; without a pad, a port with nothing plugged in;
