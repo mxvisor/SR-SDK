@@ -64,7 +64,7 @@ def set_paths(repo, module, variant):
     MODULE = module
     REPO = os.path.abspath(repo)
     SR_DIR = os.path.join(REPO, 'build', 'recomp', module, 'llasm')
-    SR_EXE = os.path.join(REPO, 'build', 'host', 'linux-x64', 'sr-llasm', 'SRW.exe')
+    SR_EXE = os.path.join(REPO, 'build', 'host', 'linux-x64', 'sr-llasm', 'SR.exe')
     IN_EXE = os.path.join(REPO, 'build', 'input', module, module + '.EXE')
     if not os.path.exists(IN_EXE):
         IN_EXE = os.path.join(REPO, 'build', 'input', module, module + '.DLL')     # a dll_modules= module

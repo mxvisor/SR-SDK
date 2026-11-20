@@ -23,9 +23,9 @@
 
 # The whole build of one game, as one SCons graph:
 #
-#     stage 1  host    build/host/<host>/sr-<arch>/  SR (or SRW)
+#     stage 1  host    build/host/<host>/sr-<arch>/  SR
 #     stage 0  input   build/input/<module>/         the original after sha256
-#     stage 2  recomp  build/recomp/<module>/<arch>/ SR.exe's (SRW.exe's) working directory
+#     stage 2  recomp  build/recomp/<module>/<arch>/ SR.exe's working directory
 #     stage 3  gen     build/gen/<module>/<arch>/    compact_source's output
 #     stage 4  obj     build/obj/<device>/{runtime,game,support,gen}
 #     stage 5  bin     build/bin/<device>/<program>
@@ -172,15 +172,15 @@ MODULE = MODULES[0]
 ARCH = ARCHS[0]
 VARIANT = VARIANTS[0]
 
-# The original's platform picks the runtime layer and the recompiler: an LE
-# executable of DOS is SR.exe's, a PE executable of Windows is SRW.exe's -- both
-# built from the one tree SR/SR, each with its own .sci files.
+# The original's platform picks the runtime layer and the .sci files: SR.exe
+# (SR/SR) reads an LE executable of DOS and a PE executable of Windows, and
+# tells them apart by the file's signature.
 PLATFORM = CFG.get('platform', 'dos')
 if PLATFORM not in ('dos', 'win32'):
     raise NotImplementedError('game.cfg: platform=%r: known platforms are dos and win32'
                               % PLATFORM)
 SR_SOURCE_DIR = os.path.join(SR_ROOT, 'SR')
-SR_EXE_NAME = 'SRW.exe' if PLATFORM == 'win32' else 'SR.exe'
+SR_EXE_NAME = 'SR.exe'
 
 # The stages in order; "done" is what this build can actually stop at.
 STAGES = ['host', 'input', 'recomp', 'gen', 'obj', 'bin', 'dist']
@@ -558,7 +558,7 @@ defaults = []
 
 if want('host'):
     sync_tree(SR_SOURCE_DIR, HOST_SR,
-              skip={'SR.exe', 'SR.exe.llasm', 'SRW.exe', 'build', '.sconsign.dblite', 'custom.py'})
+              skip={'SR.exe', 'SR.exe.llasm', '.sconsign.dblite', 'custom.py'})
     SConscript(os.path.join(HOST_SR, 'SConstruct'))
     defaults.append(os.path.join(HOST_SR, SR_EXE_NAME))
 
