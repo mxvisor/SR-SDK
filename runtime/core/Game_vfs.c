@@ -50,6 +50,7 @@
 #include "Game_hooks.h"
 #include "Game_vfs.h"
 #include "printf_x86.h"
+#include "virtualfs.h"
 
 /* A guest 32-bit pointer argument (an offset from pointer_offset in the PIC
  * build) to a host pointer. printf_x86.c does the same through ptr32_t. */
@@ -238,6 +239,54 @@ static game_file *open_game_file(const char *dos_path, char kind, int update)
     }
     if (file != NULL && error_log) Game_DumpGuestMemory();
     return file;
+}
+
+/* DOS's mkdir: with the write root in the game directory, the directory is made
+ * there and in the VFS; otherwise in the write root, where the files written
+ * into it go.  A directory of the game directory or the write root is there
+ * already (EEXIST); the CD is read-only (EACCES). */
+int Game_MakeGameDir(const char *dos_path)
+{
+    char path[PATH_MAX];
+    void *new_in = NULL;
+    int on_cd;
+
+    if (dos_path == NULL) return ENOENT;
+    Game_OpenCdFile(dos_path, 1, &on_cd);
+    if (on_cd) return EACCES;
+    if (Game_GameDirIsDir(dos_path)) return EEXIST;
+    if (Game_WriteRootIsDataRoot()) {
+        if (Game_GameDirWritePath(dos_path, path, sizeof(path), &new_in) != 0) return ENOENT;
+        if (new_in == NULL) return EEXIST;      /* a file of that name */
+    } else {
+        if (write_root_path(dos_path, path, sizeof(path)) != 0) return ENOENT;
+        if (make_parent_directories(path) != 0) return ENOENT;
+    }
+#if defined(_WIN32)
+    if (mkdir(path) != 0) return errno;
+#else
+    if (mkdir(path, 0755) != 0) return errno;
+#endif
+    if (new_in != NULL) vfs_add_file((file_entry *)new_in, path, 1);
+    return 0;
+}
+
+/* A directory of the game directory (the VFS) or of the write root. */
+int Game_GameDirIsDir(const char *dos_path)
+{
+    char path[PATH_MAX];
+    struct stat status;
+    file_entry *entry = NULL;
+    const char *source = dos_path;
+
+    if (dos_path == NULL) return 0;
+    if (source[0] != 0 && source[1] == ':') {
+        if (toupper((unsigned char)source[0]) != 'C' ||
+            snprintf(path, sizeof(path), "C:%s", source + 2) >= (int)sizeof(path)) return 0;
+        source = path;
+    }
+    if (vfs_get_real_name(source, NULL, &entry) == 0 && entry != NULL && (entry->attributes & 1)) return 1;
+    return write_root_path(dos_path, path, sizeof(path)) == 0 && stat(path, &status) == 0 && S_ISDIR(status.st_mode);
 }
 
 static game_stream *stream_of(void *pointer, const char *function)

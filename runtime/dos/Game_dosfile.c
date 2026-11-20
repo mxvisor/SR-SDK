@@ -157,8 +157,9 @@ static void dos_create(Game_DosRegs *regs)
 
 /* AH=43h: the attributes of a file (AL=0: into CX) or a change of them (AL=1,
  * CX; the port keeps none).  A file the game can open is a plain one, archive
- * (20h); a directory of the game directory is 10h.  WATCOM's open() asks after
- * it opens a file for writing, for the read-only bit. */
+ * (20h); a directory of the game directory or of the write root (made by
+ * AH=39h) is 10h.  WATCOM's open() asks after it opens a file for writing, for
+ * the read-only bit. */
 static void dos_attributes(Game_DosRegs *regs)
 {
     const char *dos_path = (const char *)guest_pointer(regs->edx);
@@ -171,19 +172,7 @@ static void dos_attributes(Game_DosRegs *regs)
         game_fclose(file);
         attributes = 0x20;
     } else {
-        const char *path = dos_path;
-        file_entry *entry = NULL;
-        char rewritten[PATH_MAX];
-
-        if (path[0] != 0 && path[1] == ':') {
-            if (toupper((unsigned char)path[0]) != 'C' ||
-                snprintf(rewritten, sizeof(rewritten), "C:%s", path + 2) >= (int)sizeof(rewritten)) {
-                Game_DosError(regs, 0x02);
-                return;
-            }
-            path = rewritten;
-        }
-        if (vfs_get_real_name(path, NULL, &entry) != 0 || entry == NULL || !(entry->attributes & 1)) {
+        if (!Game_GameDirIsDir(dos_path)) {
             if (Game_TraceFileEnabled()) fprintf(stderr, "FILE ATTRFAIL '%s'\n", dos_path);
             Game_DosError(regs, 0x02);
             return;
@@ -191,6 +180,21 @@ static void dos_attributes(Game_DosRegs *regs)
         attributes = 0x10;
     }
     if (Game_DosAL(regs) == 0) Game_DosSetCX(regs, attributes);
+    Game_DosSetCarry(regs, 0);
+}
+
+/* AH=39h: a directory (Game_MakeGameDir).  One that is there already, or on
+ * the CD, is DOS's access denied (5); a missing one on the way, path not found
+ * (3). */
+static void dos_mkdir(Game_DosRegs *regs)
+{
+    const char *dos_path = (const char *)guest_pointer(regs->edx);
+    const int error = Game_MakeGameDir(dos_path);
+    if (Game_TraceFileEnabled()) fprintf(stderr, "FILE MKDIR '%s' -> %d\n", dos_path, error);
+    if (error != 0) {
+        Game_DosError(regs, error == ENOENT || error == ENOTDIR ? 3 : 5);
+        return;
+    }
     Game_DosSetCarry(regs, 0);
 }
 
@@ -661,6 +665,7 @@ int Game_DosFileCall(Game_DosRegs *regs, void *(*pointer)(uint32_t address))
         regs->ebx = dta_addr;
         Game_DosSetCarry(regs, 0);
         return 1;
+    case 0x39: dos_mkdir(regs); return 1;
     case 0x3c: dos_create(regs); return 1;
     case 0x3d: dos_open(regs); return 1;
     case 0x3e: dos_close(regs); return 1;

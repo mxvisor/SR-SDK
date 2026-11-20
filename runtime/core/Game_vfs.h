@@ -91,6 +91,10 @@ void Game_DumpGuestMemory(void);
  * `update` the '+': the CD, the write root or the game directory.  NULL on
  * failure; errno is EACCES for a write to the CD. */
 game_file *Game_OpenGameFile(const char *dos_path, char kind, int update);
+/* DOS's mkdir of dos_path: 0, or an errno (EEXIST, ENOENT, EACCES on the CD) */
+int Game_MakeGameDir(const char *dos_path);
+/* dos_path is a directory: of the game directory, or made in the write root */
+int Game_GameDirIsDir(const char *dos_path);
 /* WATCOM fprintf/fscanf with the guest's varargs, for SR-asm-calls.llasm */
 int32_t Game_vfprintf(void *stream_pointer, const char *format, uint32_t *ap);
 int32_t Game_vfscanf(void *stream_pointer, const char *format, uint32_t *ap);
