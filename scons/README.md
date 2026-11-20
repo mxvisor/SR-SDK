@@ -86,7 +86,8 @@ lists the routines the program gives to INT 21h AH=25h (EDX loaded with an addre
 through a wrapper routine that takes it from its stack argument), and the second run takes them as
 code, so the game's `fixup_interpret_as_code.sci` is for what this pattern misses. A DOS4GW program
 also gets `esp_dword_aligned`, `ebp_dword_aligned` and `code_writable` in its `SR.cfg` from
-`scons/game.py`. Keys of `SR.cfg` a game may need (off by default; `SR/SR/SR_main.c`):
+`scons/game.py` (`code_writable=yes`: the code sections are writable data in the output, not
+`constant`; SR and SRW). Keys of `SR.cfg` a game may need (off by default; `SR/SR/SR_main.c`):
 
 - `int_stub_table=yes`: a WATCOM library whose int386x() returns into a table of 256 stubs
   `int N / ret`: SR finds the table and gives the instruction that takes its address a stub of
