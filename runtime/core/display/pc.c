@@ -36,7 +36,9 @@
  * (Game_Display_FlipEnd), so the filters and the swap, which waits for the
  * screen, never hold up the input (stage 61).
  * The window opens at the size of mode 13h on a 4:3 monitor, 320x240
- * (Game_WindowCreate); the player makes it bigger.
+ * (Game_WindowCreate); a DOS game's new graphics mode gives it that mode's
+ * size on a 4:3 monitor (Game_dosint.c, Game_WindowFit) until the player
+ * resizes it.
  * The palette is the game's DAC in 8-bit levels, set by the port 3C9h through
  * Set_Palette_Value (Game_dosvga.c) or by the Win32 palette calls.
  *

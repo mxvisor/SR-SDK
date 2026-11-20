@@ -54,6 +54,7 @@
 #include "Game_dosjoy.h"
 #include "Game_dosreal.h"
 #include "Game_hooks.h"
+#include "Game_thread.h"
 #include "llasm_cpu.h"
 
 #undef eax
@@ -393,10 +394,16 @@ static uint16_t cursor_shape = 0x0607;
 static uint16_t cursor_position;
 
 /* a video mode set: the mouse's range is the mode's virtual screen again */
+/* A new mode: the mouse's range, and the window at the mode's size on a 4:3
+ * monitor (320x240 for mode 13h, 640x480 for 640x480 or 640x400) when the
+ * player has not resized it (Game_WindowFit); a text mode leaves the window */
 static void new_video_mode(uint16_t mode)
 {
     int width, height;
-    if (Game_DosVgaModeSize(mode, &width, &height)) Game_DosMouseVideoMode(width, height);
+    if (!Game_DosVgaModeSize(mode, &width, &height)) return;
+    Game_DosMouseVideoMode(width, height);
+    if (Game_Window != NULL && mode != 0x00 && mode != 0x01 && mode != 0x02 && mode != 0x03 && mode != 0x07)
+        Game_WindowFit(Game_Window, width, width * 3 / 4);
 }
 
 static int dos_call(Game_DosRegs *regs)
