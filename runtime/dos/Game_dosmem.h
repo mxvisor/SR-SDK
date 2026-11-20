@@ -107,6 +107,9 @@ int Game_DosProgramResize(uint32_t end);
  * 21h EAX=80004800h of the flat model); the guest address, 0 if the block has
  * not got them. */
 uint32_t Game_DosProgramAlloc(uint32_t size);
+/* What Game_DosProgramAlloc can still give, in bytes (DPMI 0500h); 0 without
+ * a program block. */
+uint32_t Game_DosProgramFree(void);
 /* Keeps the block aside for another program, which makes its own with
  * Game_DosProgramInit; Pop frees that one and brings the first back. */
 void Game_DosProgramPush(void);

@@ -611,6 +611,22 @@ static int dpmi_call(Game_DosRegs *regs)
             return 1;
         }
         break;
+    case 0x0500: {
+        /* Get free memory information: 48 bytes at ES:EDI.  The largest free
+         * block is what the program's block still has for its heap
+         * (Game_DosProgramAlloc), then page counts; -1 where there is nothing
+         * to tell (no paging, no separate linear space), the rest reserved. */
+        uint8_t *structure = (uint8_t *)Game_DosGuestPointer(regs->edi);
+        const uint32_t free_bytes = Game_DosProgramFree(), pages = free_bytes >> 12;
+        memset(structure, 0xff, 0x30);
+        memcpy(structure + 0x00, &free_bytes, 4);
+        memcpy(structure + 0x04, &pages, 4);    /* the largest unlocked allocation */
+        memcpy(structure + 0x08, &pages, 4);    /* the largest locked allocation */
+        memcpy(structure + 0x10, &pages, 4);    /* unlocked pages */
+        memcpy(structure + 0x14, &pages, 4);    /* free pages */
+        memcpy(structure + 0x18, &pages, 4);    /* physical pages */
+        break;
+    }
     case 0x0501:    /* the page services: the game's memory is the host's */
     case 0x0600:
     case 0x0601:

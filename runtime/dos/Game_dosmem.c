@@ -234,6 +234,13 @@ uint32_t Game_DosProgramAlloc(uint32_t size)
     return address;
 }
 
+uint32_t Game_DosProgramFree(void)
+{
+    const uint32_t address = (program_break + 0xfffu) & ~0xfffu;
+    if (program_block == NULL || address >= Game_DosProgramEnd()) return 0;
+    return Game_DosProgramEnd() - address;
+}
+
 void Game_DosProgramPush(void)
 {
     saved_block = program_block;
