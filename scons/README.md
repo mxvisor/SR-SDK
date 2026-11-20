@@ -100,11 +100,14 @@ also gets `esp_dword_aligned`, `ebp_dword_aligned` and `code_writable` in its `S
 - `global_prefix=<name>`: before every global name of the output; set by `scons/game.py` for
   `exe_modules=`.
 
-In SRW's `instruction_replacements.sci`, a replacement whose llasm ends with `endp` (after a `tcall`
+In `instruction_replacements.sci` (SR and SRW), a replacement whose llasm ends with `endp` (after a `tcall`
 of its own) ends its procedure: the bytes after it are code only when something else reaches them,
 and a `loc_X` of data that it names gets a label. So a `call` whose callee pops the return address
 as the address of a table after the call (WATCOM's library: `call X` / `X: pop edi / ret`) becomes
 `mov edi, loc_<table>|POP tmp1|tcall tmp1|endp`.
+
+`ignored_areas.sci` (SR and SRW; `loc_X,<length>` a line): bytes that SR leaves out: no instruction,
+entry point or bound of a region is taken from inside them.
 
 SR's warnings about the game's `fixup_interpret_as_code.sci` (a label of it that the code reads as
 memory: a table, not code) are shown on the build's output as `SR: ...`.
