@@ -87,17 +87,21 @@ through a wrapper routine that takes it from its stack argument), and the second
 code, so the game's `fixup_interpret_as_code.sci` is for what this pattern misses. A DOS4GW program
 also gets `esp_dword_aligned`, `ebp_dword_aligned` and `code_writable` in its `SR.cfg` from
 `scons/game.py` (`code_writable=yes`: the code sections are writable data in the output, not
-`constant`; SR and SRW). Keys of `SR.cfg` a game may need (off by default; `SR/SR/SR_main.c`):
+`constant`; SR and SRW). Keys of `SR.cfg` a game may need (`SR/SR/SR_main.c`; all of them in SR
+and SRW):
 
-- `int_stub_table=yes`: a WATCOM library whose int386x() returns into a table of 256 stubs
-  `int N / ret`: SR finds the table and gives the instruction that takes its address a stub of
-  its own; SR and SRW;
-- `exact_push16=yes`: a 16-bit push or pop moves esp by 2, as the CPU does: for code
-  that measures the distance of a pointer from esp after such pushes; SR and SRW (without it the
-  DOS line moves esp by 4, the Windows line by 2 for a register, a word of memory or an immediate);
-- `self_modifying_code=yes`: the program writes immediates and displacements of its own
+- `int_stub_table=yes` (default no): a WATCOM library whose int386x() returns into a table of 256
+  stubs `int N / ret`: SR finds the table and gives the instruction that takes its address a stub
+  of its own;
+- `exact_push16=yes|no` (default no for an LE, yes for a PE): a 16-bit push or pop (a register, a
+  word of memory, an immediate, `pushfw`/`popfw`) moves esp by 2, as the CPU does, and not by 4: for
+  code that measures the distance of a pointer from esp after such pushes;
+- `action_macros=yes|no` (default yes for an LE, no for a PE): the `ACTION_*` lines at calls and
+  jumps, the timer checks of the runtime's `macros.llinc` (`call SR_CheckTimer`), for a program that
+  waits for its timer in a loop;
+- `self_modifying_code=yes` (default no): the program writes immediates and displacements of its own
   instructions: each such instruction gets a copy in the data segment `smc`, the writes go to the
-  copy and the instruction reads its operand from it; SR and SRW
+  copy and the instruction reads its operand from it
   ([PORTING_DOS.md](../PORTING_DOS.md#4-srs-first-run-scons-stagerecomp));
 - `global_prefix=<name>`: before every global name of the output; set by `scons/game.py` for
   `exe_modules=`.
