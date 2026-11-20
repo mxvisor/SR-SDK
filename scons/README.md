@@ -91,9 +91,10 @@ also gets `esp_dword_aligned`, `ebp_dword_aligned` and `code_writable` in its `S
 
 - `int_stub_table=yes`: a WATCOM library whose int386x() returns into a table of 256 stubs
   `int N / ret`: SR finds the table and gives the instruction that takes its address a stub of
-  its own;
+  its own; SR and SRW;
 - `exact_push16=yes`: a 16-bit push or pop moves esp by 2, as the CPU does: for code
-  that measures the distance of a pointer from esp after such pushes;
+  that measures the distance of a pointer from esp after such pushes; SR and SRW (without it the
+  DOS line moves esp by 4, the Windows line by 2 for a register, a word of memory or an immediate);
 - `self_modifying_code=yes`: the program writes immediates and displacements of its own
   instructions: each such instruction gets a copy in the data segment `smc`, the writes go to the
   copy and the instruction reads its operand from it; SR and SRW
