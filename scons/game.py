@@ -173,13 +173,13 @@ ARCH = ARCHS[0]
 VARIANT = VARIANTS[0]
 
 # The original's platform picks the runtime layer and the recompiler: an LE
-# executable of DOS is SR's (SR/SR, SR.exe), a PE executable of Windows is
-# SRW's (SR/SRW, SRW.exe) -- each with its own .sci files.
+# executable of DOS is SR.exe's, a PE executable of Windows is SRW.exe's -- both
+# built from the one tree SR/SR, each with its own .sci files.
 PLATFORM = CFG.get('platform', 'dos')
 if PLATFORM not in ('dos', 'win32'):
     raise NotImplementedError('game.cfg: platform=%r: known platforms are dos and win32'
                               % PLATFORM)
-SR_SOURCE_DIR = os.path.join(SR_ROOT, 'SRW' if PLATFORM == 'win32' else 'SR')
+SR_SOURCE_DIR = os.path.join(SR_ROOT, 'SR')
 SR_EXE_NAME = 'SRW.exe' if PLATFORM == 'win32' else 'SR.exe'
 
 # The stages in order; "done" is what this build can actually stop at.
@@ -519,8 +519,7 @@ if missing:
 
 # The SDK and its SR/ are submodules and stay read-only: one checkout of the
 # SDK is meant to serve several games at once, and nothing of theirs may land
-# in it. So SR is built from a copy under build/host/<host>/sr-llasm/: of
-# SR/SR for platform=dos and of SR/SRW for platform=win32.
+# in it. So SR is built from a copy of SR/SR under build/host/<host>/sr-llasm/.
 
 
 def sync_tree(source, target, skip):
@@ -559,7 +558,7 @@ defaults = []
 
 if want('host'):
     sync_tree(SR_SOURCE_DIR, HOST_SR,
-              skip={'SR.exe', 'SR.exe.llasm', 'SRW.exe', '.sconsign.dblite', 'custom.py'})
+              skip={'SR.exe', 'SR.exe.llasm', 'SRW.exe', 'build', '.sconsign.dblite', 'custom.py'})
     SConscript(os.path.join(HOST_SR, 'SConstruct'))
     defaults.append(os.path.join(HOST_SR, SR_EXE_NAME))
 

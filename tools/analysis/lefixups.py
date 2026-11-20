@@ -23,7 +23,7 @@
 
 """Dump the LE fixup (relocation) records of a DOS4GW executable.
 
-Mirrors the fixup walk in SR/SR/SR_loader.c, so the addresses SR complains
+Mirrors the fixup walk in SR/SR/frontends/le/SR_loader.c, so the addresses SR complains
 about ("output not found", "unknown flags ...") can be traced back to the
 relocation that produced them.
 

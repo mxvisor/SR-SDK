@@ -25,7 +25,10 @@
 # as one hash per commit, game input and backend. Same hash = same output.
 # The backends are those of sr-inputs.sh: llasm, the one output SR has now;
 # x86, arm and x64 only for the commits of SR that still had them.
-# SR is the DOS recompiler (SR-games/), SRW the Windows one (SRW-games/).
+# SR is the DOS recompiler (SR-games/), SRW the Windows one (SRW-games/). Up to
+# stage 80.3 they are two trees, SR/ and SRW/; since then one tree, SR/ (core/,
+# frontends/le, frontends/pe): first with SRW.exe beside SR.exe, then SR.exe
+# alone reads both.
 #
 #   sr-regression.sh WORKDIR [COMMIT...]     (default: HEAD of the SR checkout)
 #
@@ -75,6 +78,7 @@ mkdir -p "$EXE"
 [ -z "$SR_ONLY" ] || INPUTS=$(echo "$INPUTS" | grep -E -- "$SR_ONLY")
 
 # the checkout's own tree of a commit: $WORK/sr-<rev>/{SR,SRW,SR-games,SRW-games}
+# (no SRW/ in a commit of the one tree)
 checkout_tree() {   # COMMIT -> prints the tree path
     case "$1" in
         @worktree)
@@ -88,7 +92,8 @@ checkout_tree() {   # COMMIT -> prints the tree path
             tree="$WORK/sr-$rev"
             if [ ! -d "$tree" ]; then
                 mkdir -p "$tree"
-                git -C "$SR_REPO" archive "$rev" SR SRW SR-games SRW-games | tar -x -C "$tree"
+                git -C "$SR_REPO" archive "$rev" \
+                    $(git -C "$SR_REPO" ls-tree --name-only "$rev" SR SRW SR-games SRW-games) | tar -x -C "$tree"
             fi ;;
     esac
     echo "$tree"
@@ -96,6 +101,17 @@ checkout_tree() {   # COMMIT -> prints the tree path
 
 build_sr() {    # TREE KIND BACKEND -> $TREE/<SR|SRW>/<SR|SRW>.exe.<backend>
     [ -x "$1/$2/$2.exe.$3" ] && return 0
+    if [ -d "$1/SR/core" ]; then
+        # the one tree: one SConstruct, built once, for every kind
+        [ "$3" = llasm ] || { echo "SR of this commit has only the llasm output, not $3" > "$1/build-$2-$3.log"; return 1; }
+        if [ ! -f "$1/SR/.built" ]; then
+            ( cd "$1/SR" && scons -Q -j"$SR_JOBS" > "../build-SR-$3.log" 2>&1 ) || return 1
+            touch "$1/SR/.built"
+        fi
+        mkdir -p "$1/$2"
+        if [ -f "$1/SR/$2.exe" ]; then cp "$1/SR/$2.exe" "$1/$2/$2.exe.$3"; else cp "$1/SR/SR.exe" "$1/$2/$2.exe.$3"; fi
+        return 0
+    fi
     case "$3" in
         x86) type=OUT_X86 ;; llasm) type=OUT_LLASM ;; arm) type=OUT_ARM_LINUX ;; x64) type=OUT_X64 ;;
     esac

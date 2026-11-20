@@ -24,7 +24,7 @@
 
 /* udump - decode a raw section with the very udis86 build SR uses.
  *
- * build: cc -O2 -include string.h -ISR/SRW/udis86-1.7.2 -ISR/SRW/udis86-1.7.2/libudis86 udump.c SR/SRW/udis86-1.7.2/libudis86/*.c -o udump
+ * build: cc -O2 -include string.h -ISR/SR/udis86-1.7.2 -ISR/SR/udis86-1.7.2/libudis86 udump.c SR/SR/udis86-1.7.2/libudis86/*.c -o udump
  *        (the udis86 directory of the SR the game builds with; paths from SR-SDK/)
  *
  * usage: udump <bin> <base_hex> <start_hex> [<end_hex>]
