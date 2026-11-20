@@ -490,10 +490,15 @@ static int dos_call(Game_DosRegs *regs)
         /* Allocate memory: BX paragraphs, the segment in AX.  It is also how
          * much is free: callers ask for too much and read BX back.  Code
          * Builder's EAX=80004800h takes EBX bytes of the program's block, the
-         * address in EAX. */
+         * address in EAX.  When the block is used up, up to 64 KiB come from
+         * the DOS memory, as WATCOM's heap takes them under DOS/4GW when DPMI
+         * has no more: a game that took all memory for itself frees a DOS
+         * block for the C library's later allocations. */
         uint16_t segment;
         if (code_builder && regs->eax == 0x80004800u) {
-            const uint32_t address = Game_DosProgramAlloc(regs->ebx);
+            uint32_t address = Game_DosProgramAlloc(regs->ebx);
+            if (address == 0 && regs->ebx != 0 && regs->ebx <= 0x10000u && Game_DosMemAlloc((regs->ebx + 15u) >> 4, &segment) != 0)
+                address = (uint32_t)segment << 4;
             if (address == 0) {
                 Game_DosError(regs, 8);
                 return 1;
