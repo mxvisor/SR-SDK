@@ -55,7 +55,8 @@ Run in a -recomp directory; each command runs scons itself:
       or a region it cannot explain (printed with the instructions there).
 
 --module and --variant choose the SR input (default: the only one of
-game/recomp/).  SR does what fixup_interpret_as_code.sci says, also with a
+game/recomp/); --target NAME takes that of game-NAME/ (scons target=NAME,
+build/target-NAME/).  SR does what fixup_interpret_as_code.sci says, also with a
 table: SR's warning "is in fixup_interpret_as_code.sci, but ... reads or writes
 it as memory" and sr_codecheck.py find those; check every list grown here with
 it, and with the program running (a jump table of code inside a routine, a
@@ -71,6 +72,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# game/ and build/, or those of a target (--target)
+GAME = 'game'
+BUILD = 'build'
+SCONS_ARGS = []
+
 FLAG_READER = re.compile(r'^(?:j(?!mp)\w+|adc|sbb|set\w+|cmov\w+|rcl|rcr|pushf\w*|lahf)$')
 UNKNOWN_FLAGS = re.compile(r'Error: unknown flags on start of region - \d+ - \d+ \(0x([0-9a-f]+)\) - 0x([0-9a-f]+)')
 
@@ -79,31 +85,31 @@ class Input:
     """The paths of one SR input of the game."""
 
     def __init__(self, module, variant):
-        inputs = sorted(glob.glob('game/recomp/*/*/'))
+        inputs = sorted(glob.glob(GAME + '/recomp/*/*/'))
         if not inputs:
-            sys.exit('no game/recomp/<module>/<variant>/ here: run it in a -recomp directory')
+            sys.exit('no %s/recomp/<module>/<variant>/ here: run it in a -recomp directory' % GAME)
         if module is None or variant is None:
             match = [p for p in inputs
                      if (module is None or p.split('/')[2] == module) and (variant is None or p.split('/')[3] == variant)]
             if len(match) != 1:
-                sys.exit('choose one with --module and --variant: %s' % ', '.join(p[len('game/recomp/'):-1] for p in inputs))
+                sys.exit('choose one with --module and --variant: %s' % ', '.join(p[len(GAME + '/recomp/'):-1] for p in inputs))
             module, variant = match[0].split('/')[2:4]
         self.module, self.variant = module, variant
-        sci = os.path.join('game', 'recomp', module, variant, 'llasm')
+        sci = os.path.join(GAME, 'recomp', module, variant, 'llasm')
         self.code_sci = os.path.join(sci, 'fixup_interpret_as_code.sci')
         self.flags_sci = os.path.join(sci, 'instruction_flags.sci')
-        self.gen = os.path.join('build', 'gen', module, 'llasm')
-        self.err = os.path.join('build', 'recomp', module, 'llasm', 'sr.err')
-        exes = glob.glob(os.path.join('build', 'input', module, '*'))
+        self.gen = os.path.join(BUILD, 'gen', module, 'llasm')
+        self.err = os.path.join(BUILD, 'recomp', module, 'llasm', 'sr.err')
+        exes = glob.glob(os.path.join(BUILD, 'input', module, '*'))
         self.exe = exes[0] if len(exes) == 1 else None
 
     def image(self):
         import exe_image
         if self.exe is None:
-            subprocess.run(['scons', 'stage=input'], capture_output=True)
-            exes = glob.glob(os.path.join('build', 'input', self.module, '*'))
+            subprocess.run(['scons', 'stage=input'] + SCONS_ARGS, capture_output=True)
+            exes = glob.glob(os.path.join(BUILD, 'input', self.module, '*'))
             if len(exes) != 1:
-                sys.exit('no build/input/%s/<executable>: `scons stage=input` failed' % self.module)
+                sys.exit('no %s/input/%s/<executable>: `scons stage=input` failed' % (BUILD, self.module))
             self.exe = exes[0]
         return exe_image.load(self.exe)
 
@@ -130,7 +136,7 @@ def label_of(line):
 
 
 def scons(stage):
-    return subprocess.run(['scons', 'stage=' + stage], capture_output=True, text=True).returncode == 0
+    return subprocess.run(['scons', 'stage=' + stage] + SCONS_ARGS, capture_output=True, text=True).returncode == 0
 
 
 def llasm_error(inp):
@@ -140,8 +146,9 @@ def llasm_error(inp):
     if not scons('gen'):
         return '`scons stage=gen` failed'
     here = os.getcwd()
-    includes = [os.path.join(here, 'game', 'llasm'),
+    includes = [os.path.join(here, GAME, 'llasm'),
                 os.path.join(here, 'SR-SDK', 'runtime', 'core', 'llasm'),
+                os.path.join(here, 'SR-SDK', 'runtime', 'core', 'glide', 'llasm'),
                 os.path.join(here, 'SR-SDK', 'runtime', 'dos', 'llasm'),
                 os.path.join(here, 'SR-SDK', 'SR', 'SR', 'llasm-support')]
     command = [sys.executable, os.path.join('SR-SDK', 'llasm', 'llasm.py'),
@@ -342,10 +349,18 @@ def main():
     ap.add_argument('file', nargs='?', help='add: the labels to add')
     ap.add_argument('--module')
     ap.add_argument('--variant')
+    ap.add_argument('--target', help='the SR input of game-TARGET/ (scons target=TARGET)')
     ap.add_argument('--kinds', help='candidates, grow: only these kinds of reference (mov,PUSH,daddr,...)')
     ap.add_argument('--range', nargs=2, metavar=('LO', 'HI'), help='candidates: the code addresses (hex), default the executable objects')
-    ap.add_argument('--rejected', default=os.path.join('build', 'sr_llcode_rejected.txt'), help='grow: the labels SR rejected')
+    ap.add_argument('--rejected', help='grow: the labels SR rejected (default BUILD/sr_llcode_rejected.txt)')
     a = ap.parse_args()
+    global GAME, BUILD, SCONS_ARGS
+    if a.target:
+        GAME = 'game-' + a.target
+        BUILD = os.path.join('build', 'target-' + a.target)
+        SCONS_ARGS = ['target=' + a.target]
+    if a.rejected is None:
+        a.rejected = os.path.join(BUILD, 'sr_llcode_rejected.txt')
     inp = Input(a.module, a.variant)
     kinds = set(a.kinds.split(',')) if a.kinds else None
     if a.command == 'candidates':
