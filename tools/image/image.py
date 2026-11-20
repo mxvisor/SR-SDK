@@ -46,7 +46,8 @@
 # --extract DIR   also copy the files of the data track to DIR
 #
 # Nothing is ever deleted and an existing file is overwritten only if it is
-# one of these outputs. Needs no external program.
+# one of these outputs: never the image itself, nor anything through a link
+# (--iso of an .iso image writes nothing). Needs no external program.
 #
 # installer: unpack an InstallShield 3 .z archive (see installshield.py) or a
 # Wise setup program (see wise.py).
@@ -100,8 +101,14 @@ def cmd_disc(args):
         if args.iso:
             iso = os.path.join(out_dir, name + '.iso')
             sectors = struct.unpack_from('<I', pvd, 80)[0]
-            cdimage.write_data_iso(data, iso, sectors)
-            print('iso: %s: %d sectors' % (iso, sectors))
+            if os.path.exists(iso) and os.path.samefile(iso, image):
+                # an .iso image, or the link to it the cue sheet needs: it is the data track already
+                print('iso: %s is the image itself: not written' % iso)
+            elif os.path.islink(iso):
+                cdimage.fail('%s is a link: nothing is written through it' % iso)
+            else:
+                cdimage.write_data_iso(data, iso, sectors)
+                print('iso: %s: %d sectors' % (iso, sectors))
         if args.extract:
             files, total = cdimage.extract_tree(data, args.extract)
             print('extract: %s: %d files, %.1f MB' % (args.extract, files, total / 1e6))
