@@ -142,6 +142,7 @@ class Image:
         self.file = open(path, 'rb')
         self.size, self.header = sector_layout(track['mode'])
         self.base = track['index1'] * self.size
+        self.names = None      # {(directory lba, ISO9660 name): Joliet name}, root()
 
     def sector(self, lba):
         self.file.seek(self.base + lba * self.size + self.header)
@@ -155,11 +156,15 @@ class Image:
         return bytes(out[:length])
 
     def root(self):
-        """(lba, size) of the ISO9660 root directory."""
+        """(lba, size) of the ISO9660 root directory; the names that records()
+        takes from the Joliet tree (dos_names) are read with it."""
         pvd = self.sector(16)
         if pvd[1:6] != b'CD001':
             fail('no ISO9660 volume in the data track')
-        return struct.unpack_from('<I', pvd, 158)[0], struct.unpack_from('<I', pvd, 166)[0]
+        root = struct.unpack_from('<I', pvd, 158)[0], struct.unpack_from('<I', pvd, 166)[0]
+        if self.names is None:
+            self.names = dos_names(self, root)
+        return root
 
 
 def open_data_track(cue_path):
@@ -170,8 +175,9 @@ def open_data_track(cue_path):
     return Image(data['path'], data), image_path, tracks
 
 
-def records(image, lba, size):
-    """(name, extent, length, directory) of the entries of one directory."""
+def raw_records(image, lba, size, joliet=False):
+    """(name, extent, length, directory) of the entries of one directory of the
+    ISO9660 tree, or of the Joliet tree (UCS-2 names)."""
     for n in range((size + DATA - 1) // DATA):
         block = image.sector(lba + n)
         at = 0
@@ -182,9 +188,79 @@ def records(image, lba, size):
             at += length
             if name in (b'\0', b'\1'):
                 continue
-            yield (name.split(b';')[0].rstrip(b'.').decode('latin1'),
+            name = name.decode('utf-16-be', 'replace') if joliet else name.decode('latin1')
+            yield (name.split(';')[0].rstrip('.'),
                    struct.unpack_from('<I', record, 2)[0], struct.unpack_from('<I', record, 10)[0],
                    bool(record[25] & 2))
+
+
+def records(image, lba, size):
+    """(name, extent, length, directory) of the entries of one directory, with
+    the names of dos_names (after Image.root())."""
+    names = image.names or {}
+    for name, extent, length, directory in raw_records(image, lba, size):
+        yield names.get((lba, name), name), extent, length, directory
+
+
+# ISO9660's d-characters; a DOS name has more (the '-' above all), which a
+# mastering program that keeps to the standard writes as '_'
+D_CHARACTERS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_')
+DOS_CHARACTERS = D_CHARACTERS | frozenset("!#$%&'()-@^`{}~")
+
+
+def is_dos_name(name):
+    stem, dot, extension = name.partition('.')
+    return (0 < len(stem) <= 8 and len(extension) <= 3 and '.' not in extension and not (dot and not extension)
+            and all(c in DOS_CHARACTERS for c in stem + extension))
+
+
+def restored_name(name, joliet):
+    """The Joliet name in upper case, when the ISO9660 name is it with the
+    characters outside the d-characters written as '_': the DOS name of the
+    original disc, which the copy's ISO9660 tree no longer has.  None otherwise."""
+    upper = joliet.upper()
+    if upper == name or len(upper) != len(name) or not is_dos_name(upper):
+        return None
+    for iso, dos in zip(name, upper):
+        if iso != dos and not (iso == '_' and dos not in D_CHARACTERS and dos != '.'):
+            return None
+    return upper
+
+
+def dos_names(image, root):
+    """{(directory lba, ISO9660 name): DOS name} for the entries whose Joliet
+    name is a DOS name the ISO9660 tree could not hold (restored_name): a disc
+    copied by a program that kept to ISO9660 (Nero writes '-' as '_') has the
+    original's names only in its Joliet tree.  The two trees are walked
+    together; a file is the one at the same extent, a directory the one of the
+    same name."""
+    joliet = None
+    for lba in range(17, 32):
+        volume = image.sector(lba)
+        if volume[1:6] != b'CD001' or volume[0] == 255:
+            break
+        if volume[0] == 2 and volume[88:91] in (b'%/@', b'%/C', b'%/E'):
+            joliet = struct.unpack_from('<I', volume, 158)[0], struct.unpack_from('<I', volume, 166)[0]
+            break
+    names = {}
+    if joliet is None:
+        return names
+
+    def walk(iso, jol, depth):
+        entries = list(raw_records(image, *jol, joliet=True))
+        for name, extent, length, directory in raw_records(image, *iso):
+            matches = [e for e in entries if e[3] == directory and (e[1] == extent if not directory else True)
+                       and (e[0].upper() == name or restored_name(name, e[0]))]
+            if len(matches) != 1:
+                continue
+            dos = restored_name(name, matches[0][0])
+            if dos:
+                names[(iso[0], name)] = dos
+            if directory and depth < 64:
+                walk((extent, length), matches[0][1:3], depth + 1)
+
+    walk(root, joliet, 0)
+    return names
 
 
 def enumerate_tree(image, lba, size):

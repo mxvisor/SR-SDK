@@ -65,7 +65,6 @@ import fnmatch
 import hashlib
 import os
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -296,7 +295,8 @@ def main():
             return
         cue_path = os.path.abspath(args.cue) if args.cue else disc_cue(root, cfg, args.cfg)
         image_file = os.path.join(root, cfg['image']) if cfg.get('image') else cue_path
-        stamp = stamp_of([image_file, cfg.get('audio_dir', 'AUDIO')] + [a + '|' + i for a, i in patches]
+        # 'names|joliet': the names cdimage.dos_names takes from the Joliet tree
+        stamp = stamp_of([image_file, cfg.get('audio_dir', 'AUDIO'), 'names|joliet'] + [a + '|' + i for a, i in patches]
                          + [a for a, _ in patches] + ['unpack|' + a + '|' + d for a, d in unpacks] + ['expand|' + w for w in expands])
         stamp_file = os.path.join(args.out, STAMP)
         if os.path.isfile(stamp_file) and open(stamp_file).read().strip() == stamp:
@@ -308,10 +308,7 @@ def main():
         if data is None:
             fail('no data track in %s' % cue_path)
         image = Image(data['path'], data)
-        pvd = image.sector(16)
-        if pvd[1:6] != b'CD001':
-            fail('no ISO9660 volume in the data track')
-        root_lba, root_size = struct.unpack_from('<I', pvd, 158)[0], struct.unpack_from('<I', pvd, 166)[0]
+        root_lba, root_size = image.root()
 
         if os.path.exists(args.out):
             shutil.rmtree(args.out)

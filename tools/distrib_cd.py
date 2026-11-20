@@ -101,7 +101,6 @@ import argparse
 import fnmatch
 import os
 import shutil
-import struct
 import subprocess
 import sys
 from typing import NoReturn
@@ -339,10 +338,7 @@ def main():
         copy.tree(DirTree(disc), disc)
     else:
         image = Image(data['path'], data)
-        pvd = image.sector(16)
-        if pvd[1:6] != b'CD001':
-            fail('no ISO9660 volume in the data track')
-        root_lba, root_size = struct.unpack_from('<I', pvd, 158)[0], struct.unpack_from('<I', pvd, 166)[0]
+        root_lba, root_size = image.root()
         copy.tree(ImageTree(image, (root_lba, root_size)), (root_lba, root_size))
     # the directories whose files all went elsewhere (place=) are not part of the install
     for rel in copy.placed:

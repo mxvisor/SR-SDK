@@ -310,6 +310,26 @@ static int record_name(const uint8_t *record, char *name)
     return out > 0 ? 0 : -1;
 }
 
+/* The names the ISO9660 tree could not hold: a disc copied by a program that
+ * keeps to ISO9660 (Nero writes '-' as '_') has the original's DOS names only in
+ * its Joliet tree.  open_volume fills it (restore_names), walk_directory takes
+ * a name from it; cdimage.py of the SDK's tools does the same. */
+typedef struct {
+    uint32_t directory;     /* the lba of the ISO9660 directory */
+    char iso_name[13];
+    char dos_name[13];
+} restored_name;
+static restored_name *restored;
+static size_t restored_count;
+
+static const char *restored_lookup(uint32_t directory, const char *name)
+{
+    for (size_t index = 0; index < restored_count; index++)
+        if (restored[index].directory == directory && strcmp(restored[index].iso_name, name) == 0)
+            return restored[index].dos_name;
+    return NULL;
+}
+
 typedef int (*record_visitor)(const game_cd_entry *entry, void *arg);   /* nonzero stops */
 
 static int walk_directory(uint32_t lba, uint32_t size, record_visitor visit, void *arg)
@@ -323,6 +343,8 @@ static int walk_directory(uint32_t lba, uint32_t size, record_visitor visit, voi
             if (at + record[0] > GAME_CD_SECTOR_DATA || record[0] < 34) break;
             game_cd_entry entry;
             if (record_name(record, entry.dos_name) == 0) {
+                const char *name = restored_count != 0 ? restored_lookup(lba, entry.dos_name) : NULL;
+                if (name != NULL) memcpy(entry.dos_name, name, sizeof(entry.dos_name));
                 entry.lba = le32(record + 2);
                 entry.size = le32(record + 10);
                 entry.directory = (record[25] & 0x02) != 0;
@@ -486,6 +508,114 @@ int Game_CdList(const char *path, void (*visit)(const game_cd_entry *entry, void
     return 0;
 }
 
+/* One entry of a directory of either tree: the name as it is (Joliet's UCS-2
+ * in ASCII, else it is skipped), no ";1", no trailing '.'. */
+typedef struct {
+    char name[64];
+    uint32_t lba;
+    uint32_t size;
+    int directory;
+} raw_entry;
+
+/* At most `max` entries of the directory at lba; the number read. */
+static size_t raw_directory(uint32_t lba, uint32_t size, int joliet, raw_entry *entries, size_t max)
+{
+    uint8_t sector[GAME_CD_SECTOR_DATA];
+    size_t count = 0;
+    for (uint32_t done = 0; done < size && count < max; done += GAME_CD_SECTOR_DATA) {
+        if (Game_CdReadSector(lba + done / GAME_CD_SECTOR_DATA, sector) != 0) break;
+        for (uint32_t at = 0; at + 34 <= GAME_CD_SECTOR_DATA && count < max;) {
+            const uint8_t *record = sector + at;
+            if (record[0] == 0) break;
+            if (at + record[0] > GAME_CD_SECTOR_DATA || record[0] < 34) break;
+            at += record[0];
+            const int length = record[32];
+            const uint8_t *text = record + 33;
+            if (length == 1 && (text[0] == 0 || text[0] == 1)) continue;
+            raw_entry *entry = &entries[count];
+            int out = 0, ok = 1;
+            for (int index = 0; index < length && ok; index += joliet ? 2 : 1) {
+                unsigned int c = joliet ? (index + 1 < length ? ((unsigned int)text[index] << 8) | text[index + 1] : 0) : text[index];
+                if (c == ';') break;
+                if (c == 0 || c > 0x7e || out + 1 >= (int)sizeof(entry->name)) ok = 0;
+                else entry->name[out++] = (char)c;
+            }
+            while (out > 0 && entry->name[out - 1] == '.') out--;
+            if (!ok || out == 0) continue;
+            entry->name[out] = 0;
+            entry->lba = le32(record + 2);
+            entry->size = le32(record + 10);
+            entry->directory = (record[25] & 0x02) != 0;
+            count++;
+        }
+    }
+    return count;
+}
+
+/* The Joliet name in upper case when the ISO9660 name is it with the characters
+ * outside ISO9660's d-characters written as '_', and it is a DOS 8.3 name. */
+static int restore_name(const char *iso_name, const char *joliet, char *dos_name)
+{
+    static const char dos_only[] = "!#$%&'()-@^`{}~";
+    const size_t length = strlen(iso_name);
+    int dot = -1;
+    if (strlen(joliet) != length || length > 12) return 0;
+    for (size_t index = 0; index < length; index++) {
+        const char c = (char)toupper((unsigned char)joliet[index]);
+        const int d_character = isupper((unsigned char)c) || isdigit((unsigned char)c) || c == '_';
+        if (c == '.') {
+            if (dot >= 0 || iso_name[index] != '.') return 0;
+            dot = (int)index;
+        } else if (!d_character && strchr(dos_only, c) == NULL) {
+            return 0;
+        } else if (c != iso_name[index] && !(iso_name[index] == '_' && !d_character)) {
+            return 0;
+        }
+        dos_name[index] = c;
+    }
+    dos_name[length] = 0;
+    if (dot < 0 ? length > 8 : (dot == 0 || dot > 8 || length - (size_t)dot - 1 > 3 || length - (size_t)dot - 1 == 0)) return 0;
+    return strcmp(dos_name, iso_name) != 0;
+}
+
+/* The two trees walked together: a file of the Joliet directory is the one at
+ * the same extent, a directory the one of the same name. */
+static void restore_names(uint32_t iso_lba, uint32_t iso_size, uint32_t joliet_lba, uint32_t joliet_size, int depth)
+{
+    enum { MAX_ENTRIES = 1024 };
+    raw_entry *iso = (raw_entry *)malloc(sizeof(raw_entry) * MAX_ENTRIES * 2);
+    if (iso == NULL) return;
+    raw_entry *joliet = iso + MAX_ENTRIES;
+    const size_t iso_count = raw_directory(iso_lba, iso_size, 0, iso, MAX_ENTRIES);
+    const size_t joliet_count = raw_directory(joliet_lba, joliet_size, 1, joliet, MAX_ENTRIES);
+    for (size_t index = 0; index < iso_count; index++) {
+        const raw_entry *entry = &iso[index];
+        const raw_entry *match = NULL;
+        int matches = 0;
+        char dos_name[13];
+        for (size_t other = 0; other < joliet_count; other++) {
+            const raw_entry *candidate = &joliet[other];
+            if (candidate->directory != entry->directory) continue;
+            if (!entry->directory && candidate->lba != entry->lba) continue;
+            if (strcasecmp(candidate->name, entry->name) != 0 && !restore_name(entry->name, candidate->name, dos_name)) continue;
+            match = candidate;
+            matches++;
+        }
+        if (matches != 1) continue;
+        if (restore_name(entry->name, match->name, dos_name)) {
+            restored_name *grown = (restored_name *)realloc(restored, sizeof(restored_name) * (restored_count + 1));
+            if (grown == NULL) break;
+            restored = grown;
+            restored[restored_count].directory = iso_lba;
+            snprintf(restored[restored_count].iso_name, sizeof(restored[restored_count].iso_name), "%s", entry->name);
+            memcpy(restored[restored_count].dos_name, dos_name, sizeof(dos_name));
+            restored_count++;
+        }
+        if (entry->directory && depth < 32) restore_names(entry->lba, entry->size, match->lba, match->size, depth + 1);
+    }
+    free(iso);
+}
+
 static int open_volume(void)
 {
     const cd_track *data = NULL;
@@ -503,15 +633,24 @@ static int open_volume(void)
     data_header = data->data_header;
 
     uint8_t sector[GAME_CD_SECTOR_DATA];
+    int primary = 0;
     for (uint32_t lba = ISO_PVD_LBA; lba < ISO_PVD_LBA + 16; lba++) {
         if (Game_CdReadSector(lba, sector) != 0 || memcmp(sector + 1, "CD001", 5) != 0) break;
-        if (sector[0] == 1) {
+        if (sector[0] == 1 && !primary) {
             root_lba = le32(sector + 156 + 2);
             root_size = le32(sector + 156 + 10);
-            return 0;
+            primary = 1;
+        } else if (sector[0] == 2 && primary && sector[88] == '%' && sector[89] == '/' &&
+                   (sector[90] == '@' || sector[90] == 'C' || sector[90] == 'E')) {
+            /* Joliet */
+            restore_names(root_lba, root_size, le32(sector + 156 + 2), le32(sector + 156 + 10), 0);
+            if (trace_cd() && restored_count != 0)
+                fprintf(stderr, GAME_NAME ": CD: %u names from the Joliet tree\n", (unsigned int)restored_count);
+            break;
         }
         if (sector[0] == 255) break;
     }
+    if (primary) return 0;
     fclose(data_file);
     data_file = NULL;
     return -1;
@@ -597,6 +736,9 @@ void Game_CdDeinit(void)
 {
     if (data_file != NULL) fclose(data_file);
     data_file = NULL;
+    free(restored);
+    restored = NULL;
+    restored_count = 0;
     memset(tracks, 0, sizeof(tracks));
     cue_path[0] = 0;
     disc_dir[0] = 0;
