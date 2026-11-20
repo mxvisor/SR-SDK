@@ -22,9 +22,9 @@
 #
 
 """Code or data: the addresses in code that a PE with base relocations stores
-with `mov dword [mem], imm32`, for SRW's fixup lists.
+with `mov dword [mem], imm32`, for SR's fixup lists.
 
-SRW takes two adjacent relocations for a table of code addresses, and the
+SR takes two adjacent relocations for a table of code addresses, and the
 `mov dword [abs32], imm32` of an address in code is two adjacent relocations:
 every such address becomes code, the data among them too (tables, strings,
 data in the code section).  A routine stored into the field of a structure or
@@ -50,7 +50,7 @@ usage: pe_codeptrs.py [--data-var ADDR]... [--sci DIR] GAME.EXE
 --sci DIR        adds the lists to DIR/fixup_interpret_as_code.sci and
                  DIR/fixup_do_not_interpret_as_code.sci (else prints them)
 --near ADDR      the targets of relocations in the SPAN (512) bytes below ADDR,
-                 the address of an SRW error: which of them begins the bad code
+                 the address of an SR error: which of them begins the bad code
 """
 
 import collections
@@ -184,7 +184,7 @@ def classify(pe, data_vars):
         stored.setdefault(v, set()).add((c, k))
     code = {v for v, s in stored.items() if any(c for c, _ in s)}
     data = set(stored) - code
-    # what else SRW takes for code: an address in code held by one of two adjacent relocations
+    # what else SR takes for code: an address in code held by one of two adjacent relocations
     known = set(direct)
     known |= {v for v, s in stored.items() if any(k in codevar for _, k in s)}
     adjacent = {v for r, v in pe.relocs.items()

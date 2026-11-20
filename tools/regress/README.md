@@ -7,7 +7,7 @@ not the SDK's (see [Regression data](#regression-data)):
 
 | Check | What | Tool |
 |---|---|---|
-| `sr` | SR's and SRW's output (hashes) for SR's reference games (`SR/SR-games/`, `SR/SRW-games/`; the inputs and their backends are the data's `sr-inputs.sh`) | `sr-regression.sh` |
+| `sr` | SR's output (hashes) for SR's reference games (`SR/SR-games/` of DOS, `SR/SRW-games/` of Windows; the inputs and their backends are the data's `sr-inputs.sh`) | `sr-regression.sh` |
 | `build` | `make linux` and `make windows` of every game | `build_all.sh` |
 | `d3d` | `smoke` again for a game's renderer variants (column 9 of `games.tsv`, e.g. a DirectDraw or a software Direct3D renderer beside the default one, which is `smoke`); the screenshots are in `smoke/` | `smoke.sh` (`SMOKE_EXTRA`, `SMOKE_LABEL`) |
 | `smoke` | the port starts under Xvfb, runs, closes by `WM_DELETE_WINDOW`, exits by itself and leaves no process; Linux and Wine | `smoke.sh`, `xclose.py` |

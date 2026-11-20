@@ -22,9 +22,9 @@
 #
 
 """The routines that return a result in the flags, from the executable itself
-(no SR output needed): instruction_flags.sci lines for SRW.
+(no SR output needed): instruction_flags.sci lines for SR.
 
-SRW does not keep the flags across a ret.  A call site whose flags are read
+SR does not keep the flags across a ret.  A call site whose flags are read
 after the call (jcc, setcc, adc ... before any instruction that writes them)
 needs them from the call, and each ret of its callee must compute them; a call
 right before such a ret (nothing but moves in between) passes them on, so its

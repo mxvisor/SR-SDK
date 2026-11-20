@@ -51,7 +51,8 @@
 # are only read.
 #
 # Each output is what the input's own build-<backend>.sh leaves, run as the
-# README says (SR.exe or SRW.exe and the executable beside it), with the
+# README says (the recompiler under the name the script calls, ./SR.exe or, in
+# SRW-games/ before stage 80.4.3, ./SRW.exe, and the executable beside it), with the
 # recompiler's messages kept in sr.out/sr.err instead of being deleted. The
 # hash is over the generated .asm/.s/.llasm and .inc/.llinc files.
 #
@@ -140,10 +141,12 @@ regen() {       # LABEL TREE KIND GAMEDIR EXEFILE BACKEND
     cp -a "$tree/$games/$gamedir/." "$out/"
     ( cd "$out"
       cp "$EXE/$exefile" .
-      cp "$tree/$kind/$kind.exe.$backend" "$kind.exe"
+      run=$(sed -n 's|^\./\(SRW*\.exe\) .*|\1|p' "build-$backend.sh" | head -n 1)
+      run="${run:-$kind.exe}"
+      cp "$tree/$kind/$kind.exe.$backend" "$run"
       sed -i -e 's/>a\.a 2>b\.a/>sr.out 2>sr.err/' -e 's/^rm \*\.a$/rm -f *.a/' "build-$backend.sh"
       sh "./build-$backend.sh" || true
-      rm -f "$kind.exe" "$(basename "$exefile")" ./*.o
+      rm -f "$run" "$(basename "$exefile")" ./*.o
       hash=$(find . -maxdepth 1 -type f \( -name '*.asm' -o -name '*.s' -o -name '*.llasm' -o -name '*.inc' -o -name '*.llinc' \) \
              -exec sha256sum {} + | sort -k2 | sha256sum | cut -c1-16)
       printf '%s\t%s\t%s\t%s\t%s\n' "$label" "$kind" "$gamedir" "$backend" "$hash" )

@@ -748,8 +748,8 @@ def module_pipeline(MODULE, EXT, input_key):
         if os.path.exists(_outputs):
             sr_sources.append(File(_outputs))
 
-        # SRW reads relocations.csv from its working directory, but only for a PE
-        # whose relocations were stripped (SRW_loader.c); a PE with its .reloc
+        # SR reads relocations.csv from its working directory, but only for a PE
+        # whose relocations were stripped (frontends/pe/SRW_loader.c); a PE with its .reloc
         # section never needs it, so the file is optional.
         _relocs = os.path.join(RECOMP_SRC, 'relocations.csv')
         if os.path.exists(_relocs):
@@ -769,7 +769,7 @@ def module_pipeline(MODULE, EXT, input_key):
         if not SR_EXTRAS:
             sr_command += ' && { sha256sum seg*.llinc || :; } > %s' % shell_quote(os.path.basename(SR_SEGMENTS))
         if EXT == '.DLL':
-            # DllMain is decoded as a procedure of its own (the alias SRW reads)
+            # DllMain is decoded as a procedure of its own (the alias SR reads)
             sr_command = 'python3 %s alias %s %s %s && ' % (
                 shell_quote(os.path.join(SDK_ROOT, 'tools', 'dll_exports.py')), MODULE,
                 shell_quote(INPUT_EXE), shell_quote(os.path.join(RECOMP_DIR, 'global_aliases.sci'))) + sr_command

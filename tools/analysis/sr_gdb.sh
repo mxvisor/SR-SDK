@@ -21,7 +21,7 @@
 #  SOFTWARE.
 #
 
-# SR (SRW) crashes on a game's input: an -O0 -g build of the game's own copy of
+# SR crashes on a game's input: an -O0 -g build of the game's own copy of
 # it (build/host) runs under gdb on what the build gave it (build/input,
 # build/recomp), and prints the backtrace and cur_ofs (the address SR was at).
 #

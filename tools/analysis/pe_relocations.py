@@ -19,7 +19,7 @@
 # a false positive.  A pointer into code must hit the start of an instruction
 # of the linear disassembly.  --no-data leaves the data sections out.
 #
-# Output format matches SRW's relocations.csv (see SRW_loader.c LoadRelocations):
+# Output format matches SR's relocations.csv (see frontends/pe/SRW_loader.c LoadRelocations):
 #   0x<FixupAddress>,0x<TargetAddress>,[i]
 #
 # `jmp/call dword [IAT slot]` (FF 25 / FF 15) is also looked for in the raw bytes: a linear
@@ -42,18 +42,18 @@
 # them 4-aligned and in data (a float reads as an address in code), as pointers.  Without it only the 4-aligned dwords of a data section count.
 #
 # --code NAME: the data section NAME holds machine code as well (code_sections.sci of
-# SRW): it is disassembled like a code section, not scanned for dwords. Repeatable.
+# SR): it is disassembled like a code section, not scanned for dwords. Repeatable.
 #
-# --sci DIR also writes what SRW needs besides the csv when the code holds tables, into DIR:
-#   fixup_interpret_as_code.sci          targets in code of rows in code that SRW takes for
+# --sci DIR also writes what SR needs besides the csv when the code holds tables, into DIR:
+#   fixup_interpret_as_code.sci          targets in code of rows in code that SR takes for
 #       code only when told (SR_basic.c): an immediate (push offset Func), a jump table entry,
 #       a pointer in undecoded bytes -- when it is the start of an instruction and what
 #       follows reads as code (CODE_PROBE instructions up to a jump, none of them 00 00)
 #   fixup_do_not_interpret_as_code.sci   data in code: tables read through a memory operand
 #       (mov dl, [edi+tbl]; jmp [reg*4+tbl]) and immediates that fail the probe (a structure
-#       of a static library, push offset c_dfDIKeyboard): SRW must not decode them
+#       of a static library, push offset c_dfDIKeyboard): SR must not decode them
 #   displaced_labels.sci                 the base of a table indexed from 1, which lies inside
-#       the instruction before the table: SRW names it by the label at the end of that
+#       the instruction before the table: SR names it by the label at the end of that
 #       instruction minus the distance (loc_X,D: loc_X is loc_<X+D>-D)
 #
 # Usage: pe_relocations.py [--no-data] [--strict-code] [--unaligned-runs] [--code NAME]... [--sci DIR] <pe.exe> [out.csv]
@@ -395,11 +395,11 @@ def write_sci(sci_dir, rows, code_ranges, starts, sizes, immediates, memops, raw
                 displaced[val] = insn + sizes[insn] - val
             elif insn is None and reads_as_code(val):
                 # a real pointer at the start of an instruction (a function
-                # pointer table, a vtable) -- SRW takes it for code
+                # pointer table, a vtable) -- SR takes it for code
                 code.add(val)
             else:
                 # a pointer that lands in the middle of an instruction: the
-                # linear sweep never reaches it, so SRW must not try to decode
+                # linear sweep never reaches it, so SR must not try to decode
                 # it (it would report a fixup mismatch)
                 nocode.add(val)
         elif src in immediates or src in raws:

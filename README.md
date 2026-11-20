@@ -17,8 +17,8 @@ the build, so a game repository holds only what is specific to its game.
 1. **Input.** The original executable, taken from the game's disc image (`.iso`,
    `.bin/.cue`, `.nrg`, `.mds`, `.ccd`, or an installer it unpacks) and checked
    against its SHA-256.
-2. **Recompilation.** SR (`SR/SR` for DOS LE programs with DOS/4GW, `SR/SRW` for
-   Win32 PE programs and their DLLs) writes llasm.
+2. **Recompilation.** SR (`SR/SR`, one program for DOS LE programs with DOS/4GW and for
+   Win32 PE programs and their DLLs; it tells them by the file's signature) writes llasm.
 3. **llasm → LLVM.** `llasm/llasm.py` lowers it to LLVM IR; `opt` and `llc` compile it
    for each device. Every build is position-independent.
 4. **Runtime.** The recompiled code is linked with `runtime/` and the game's own
@@ -122,7 +122,7 @@ SR's `llasm` that is developed here.
 
 | Directory | What | Documentation |
 |---|---|---|
-| `SR/` | submodule: the recompiler, the fork [mxvisor/SR](https://github.com/mxvisor/SR), branch `master` (upstream plus fixes that can be offered back to it) | SR's own |
+| `SR/` | submodule: the recompiler, the fork [mxvisor/SR](https://github.com/mxvisor/SR), branch `master`: upstream's SR and SRW made one program with the llasm output only, so its layout is not upstream's and upstream's changes are brought over by hand | SR's own |
 | `llasm/` | `llasm.py`, the Python port of SR's llasm, and its tests | [`llasm/README.md`](llasm/README.md) |
 | `scons/` | the build of one game (`game.py`, `game.mk`, `release.SConscript`): `game.cfg`, the stages, the `make` targets, several programs of one game | [`scons/README.md`](scons/README.md) |
 | `runtime/` | the runtime: the guest's memory, the hooks of a game, the window | [`runtime/README.md`](runtime/README.md) |

@@ -25,8 +25,8 @@
 runtime needs to load it.
 
     dll_exports.py alias  <module> <DLL> <global_aliases.sci>
-        before SRW: adds the entry point of the DLL (DllMain) to the aliases SRW reads, so
-        SRW decodes it as a procedure of its own, named DllEntry
+        before SR: adds the entry point of the DLL (DllMain) to the aliases SR reads, so
+        SR decodes it as a procedure of its own, named DllEntry
     dll_exports.py table  <module> <DLL> <master.llasm> [<EXE>]
         after compact_source: appends to the master the table of the module,
         `<module>_dll` (a global data label the runtime declares):
@@ -36,7 +36,7 @@ runtime needs to load it.
             and a final pair of zeros
 
         The names are the export names of the DLL as the PE has them (`_drv_init@0`),
-        the strings follow the table.  The procedures SRW made global for the exports
+        the strings follow the table.  The procedures SR made global for the exports
         (`proc X global c_X`) become plain ones: the table is the module's interface, and
         two modules may export the same names.  But the exports that <EXE> (the program,
         the main module) imports from the DLL by its import table become `proc X public`:
@@ -140,7 +140,7 @@ def imported_names(exe, module):
 
 
 def label(address):
-    return 'loc_%X' % address          # as SR_get_label of SRW: no leading zeros
+    return 'loc_%X' % address          # as SR's SR_get_label: no leading zeros
 
 
 def alias(_module, dll, sci):
@@ -180,7 +180,7 @@ def table(module, dll, master, exe=None):
     for index, (name, address) in enumerate(sorted(exports)):
         target = rename.get(label(address), label(address))
         if target not in procs:
-            continue                           # data or an address SRW did not take as code
+            continue                           # data or an address SR did not take as code
         out.append('daddr %s_name%d' % (module, index))
         out.append('daddr %s' % target)
         names.append((index, name))

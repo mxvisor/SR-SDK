@@ -60,7 +60,7 @@ decimal (`Error: ... - 0 - 2775`): the address is the object's base plus the off
 most errors also print it in hex. Group the errors by instruction before fixing anything.
 
 **An instruction form SR does not translate.** SR knows most mnemonics but leaves some operand
-combinations as empty branches of `SR/SR/SR_full_llasm_instr.c` (the high byte registers `ah`..`bh`,
+combinations as empty branches of `SR/SR/core/SR_full_llasm_instr.c` (the high byte registers `ah`..`bh`,
 an 8-bit or 16-bit memory operand, an immediate). Such a form is fixed in SR, by the pattern of the
 neighbouring branch (`not r8h`, `test r8h, r8l`, `rcl` by 1 of a byte, word or memory operand,
 `adc`/`sbb r16, mem16|imm`, `idiv r8|mem8`, `imul mem8` are done so): every

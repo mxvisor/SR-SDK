@@ -25,8 +25,9 @@ Where a file comes from, its header says:
 
 `SR/` is a git submodule: the fork
 [mxvisor/SR](https://github.com/mxvisor/SR) of
-[M-HT/SR](https://github.com/M-HT/SR), branch `master`, which is upstream plus
-fixes that can be offered back to it. SR-SDK does not change it. The build uses
+[M-HT/SR](https://github.com/M-HT/SR), branch `master`: upstream's two recompilers, SR
+and SRW, made one program (`SR/SR`) with the llasm output only, so its layout is
+not upstream's and upstream's changes are brought over by hand. SR-SDK does not change it. The build uses
 `SR/SR/llasm-support/` (the `llasm_*.c` support code) from there directly,
 without copies.
 

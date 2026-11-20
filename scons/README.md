@@ -28,7 +28,7 @@ echo "SConscript('SR-SDK/scons/game.py')" > SConstruct
 Everything about the game is in `game/game.cfg`:
 
 ```ini
-platform=dos            # selects runtime/dos and SR; win32: runtime/win32 and SRW
+platform=dos            # selects runtime/dos and its .sci files; win32: runtime/win32
 archs=llasm             # SR's output: llasm, the only one
 modules=Game-main       # the modules of the original, game/recomp/<module>/
 exe_modules=INTRO       # dos only: other programs the game runs (INT 21h AH=4Bh), in the same
@@ -87,8 +87,8 @@ through a wrapper routine that takes it from its stack argument), and the second
 code, so the game's `fixup_interpret_as_code.sci` is for what this pattern misses. A DOS4GW program
 also gets `esp_dword_aligned`, `ebp_dword_aligned` and `code_writable` in its `SR.cfg` from
 `scons/game.py` (`code_writable=yes`: the code sections are writable data in the output, not
-`constant`; SR and SRW). Keys of `SR.cfg` a game may need (`SR/SR/SR_main.c`; all of them in SR
-and SRW):
+`constant`). Keys of `SR.cfg` a game may need (`SR/SR/core/SR_main.c`; all of them for an LE and a
+PE):
 
 - `int_stub_table=yes` (default no): a WATCOM library whose int386x() returns into a table of 256
   stubs `int N / ret`: SR finds the table and gives the instruction that takes its address a stub
@@ -106,13 +106,13 @@ and SRW):
 - `global_prefix=<name>`: before every global name of the output; set by `scons/game.py` for
   `exe_modules=`.
 
-In `instruction_replacements.sci` (SR and SRW), a replacement whose llasm ends with `endp` (after a `tcall`
+In `instruction_replacements.sci`, a replacement whose llasm ends with `endp` (after a `tcall`
 of its own) ends its procedure: the bytes after it are code only when something else reaches them,
 and a `loc_X` of data that it names gets a label. So a `call` whose callee pops the return address
 as the address of a table after the call (WATCOM's library: `call X` / `X: pop edi / ret`) becomes
 `mov edi, loc_<table>|POP tmp1|tcall tmp1|endp`.
 
-`ignored_areas.sci` (SR and SRW; `loc_X,<length>` a line): bytes that SR leaves out: no instruction,
+`ignored_areas.sci` (`loc_X,<length>` a line): bytes that SR leaves out: no instruction,
 entry point or bound of a region is taken from inside them.
 
 SR's warnings about the game's `fixup_interpret_as_code.sci` (a label of it that the code reads as
