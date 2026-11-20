@@ -48,7 +48,8 @@ void Game_DosPitOut(uint16_t port, uint8_t value);
 void Game_DosPitProgram(uint32_t divisor);
 /* Runs `irq` once for each interrupt due since the last call, as the count
  * ran out; a handler that writes a new reload value ends the run.  After a
- * stall the interrupts missed are not caught up. */
+ * stall the interrupts missed are not caught up.  It also keeps the BIOS's
+ * tick count at 0040:006Ch. */
 void Game_DosPitRun(void (*irq)(void));
 /* INT 1Ah AH=00h: the BIOS ticks since midnight, 65536 PIT clocks each. */
 uint32_t Game_DosPitBiosTicks(void);

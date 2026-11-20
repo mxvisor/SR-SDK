@@ -29,17 +29,24 @@
  * interrupt when it asked for it.  One clock, counted from local midnight,
  * runs the counter and the BIOS ticks too: a game that adds the fraction the
  * counter has reached to the BIOS ticks sees them advance as the counter
- * wraps. */
+ * wraps.  The ticks are those of INT 1Ah and of the BIOS data area, the
+ * count at 0040:006Ch that the BIOS's INT 8 handler keeps (a game reads it
+ * for its own clock). */
 
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 #include <SDL.h>
 
+#include "Game_dosmem.h"
 #include "Game_dospit.h"
 
 #define PIT_FREQUENCY 1193182ull
 /* interrupts missed beyond this many periods are dropped, not caught up */
 #define PIT_MAX_BEHIND 8u
+/* the BIOS's ticks in a day; its count at 0040:006Ch starts over at midnight */
+#define BIOS_TICKS_PER_DAY 0x1800b0u
+#define BIOS_TICK_COUNT 0x46cu
 
 static uint32_t divisor = 0x10000u;
 static uint64_t count_start;   /* clock at the last reload */
@@ -157,8 +164,15 @@ void Game_DosPitProgram(uint32_t value)
 
 void Game_DosPitRun(void (*irq)(void))
 {
+    static uint32_t bios_ticks = UINT32_MAX;
     const uint64_t now = pit_clock();
+    const uint32_t ticks = (uint32_t)((now >> 16) % BIOS_TICKS_PER_DAY);
+    uint8_t *count;
 
+    if (ticks != bios_ticks && (count = Game_DosMemPtr(BIOS_TICK_COUNT, 4)) != NULL) {
+        memcpy(count, &ticks, 4);
+        bios_ticks = ticks;
+    }
     if (now < next_irq) return;
     if (now - next_irq > PIT_MAX_BEHIND * (uint64_t)divisor) next_irq = now;
     while (now >= next_irq) {
