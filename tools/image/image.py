@@ -36,7 +36,8 @@
 #
 #   .nrg   NAME.cue + NAME.bin: the data track re-wrapped into 2352-byte
 #          sectors and the audio tracks, byte for byte (--no-audio: data only)
-#   .mds   NAME.cue pointing at the .mdf; nothing is copied
+#   .mds   NAME.cue pointing at the .mdf; nothing is copied, unless the
+#          .mdf has subchannel data: then NAME.bin, the sectors without it
 #   .ccd   NAME.cue pointing at the .img beside it, with all its tracks
 #   .bin   the cue sheet beside it, else NAME.cue with one data track
 #   .iso   NAME.cue with one MODE1/2048 data track
