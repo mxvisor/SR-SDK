@@ -465,6 +465,21 @@ static int dos_call(Game_DosRegs *regs)
          * all 32 bits of it). */
         regs->ebx = vectors[Game_DosAL(regs)];
         break;
+    case 0x36:
+        /* Get disk free space: DL the drive, AX the sectors per cluster
+         * (0xFFFFh when there is no such drive), BX the free clusters, CX the
+         * bytes per sector and DX all the clusters of the disk.  The port has
+         * no DOS disk of its own: it reports one big enough for the game's
+         * saves. */
+        if ((uint8_t)regs->edx <= 26) {
+            Game_DosSetAX(regs, 4);
+            Game_DosSetBX(regs, 0x6000u);
+            Game_DosSetCX(regs, 512);
+            Game_DosSetDX(regs, 0x8000u);
+        } else {
+            Game_DosSetAX(regs, 0xffffu);
+        }
+        break;
     case 0x37:
         /* The switch character: AL=0 reads it into DL ('/', AL=0), AL=1 sets
          * it (DOS 5 ignores that). */
