@@ -63,7 +63,8 @@ most errors also print it in hex. Group the errors by instruction before fixing 
 combinations as empty branches of `SR/SR/core/SR_full_llasm_instr.c` (the high byte registers `ah`..`bh`,
 an 8-bit or 16-bit memory operand, an immediate). Such a form is fixed in SR, by the pattern of the
 neighbouring branch (`not r8h`, `test r8h, r8l`, `rcl` by 1 of a byte, word or memory operand,
-`adc`/`sbb r16, mem16|imm`, `idiv r8|mem8`, `imul mem8` are done so): every
+`adc`/`sbb r16, mem16|imm`, `adc`/`sbb` between `r8l` and `r8h`, `and`/`or`/`xor`/`cmp mem8, r8h`,
+`xchg r8h, r8h|mem8`, `idiv r8|mem8`, `imul mem8` are done so): every
 later game gains. Check the flags: OF is bit 11, CF bit 0, so a byte's bit 7 is shifted left to OF,
 not right.
 
@@ -76,16 +77,13 @@ not right.
   becomes `[esi+N]`. Write down the assumption and check it when the code runs.
 - `call bx` (a 16-bit near pointer): `and tmp1, ebx, 0xffff|ACTION_CALL|PUSH loc_<next>|tcall tmp1|endp|proc loc_<next>`.
   The return point becomes a procedure of its own, so declare it with `proc` at the end.
-- `lsl eax, eax` (the limit of DS): `load eax, Game_DosDsLimit, 4`.
-- WATCOM's library also brings system instructions: the setup of its FPU emulator and the FPU check
-  of the start-up (`smsw [m]`, `sidt [esp]`, `mov r32, cr0`, `mov cr0, r32`). SR stops at them as
-  `unknown flags` or `llasm instruction error`. Replace every one, a read of cr0 too:
-  - `smsw`: `mov tmp1, 0x0013|store16 tmp1, loc_X, 2`;
-  - `sidt`: `mov tmp1, 0x07ff|store16 tmp1, esp, 4|load tmp2, Game_DosIdtBase, 4|add tmpadr, esp, 2|store tmp2, tmpadr, 2`;
-  - `mov ecx, cr0`: `load ecx, Game_DosCr0, 4`;
-  - `mov cr0, ecx`: `store ecx, Game_DosCr0, 4`.
-
-  The address of `smsw` is the one SR's error prints (`[loc_7D0E6]`), not the raw bytes.
+- Nothing for the system instructions of WATCOM's library (the setup of its FPU emulator, the FPU
+  check of the start-up, the heap's `lsl eax, eax`): SR writes `mov r32, cr0`, `mov cr0, r32`,
+  `smsw`, `lsl` and `sidt` as the macros `READ_CR0`, `WRITE_CR0`, `LSL` and `SIDT` of
+  `runtime/dos/llasm/dos.llinc`, over the runtime's `Game_DosCr0`, `Game_DosDsLimit` and
+  `Game_DosIdtBase`. A selector the loader would put into `mov r, imm` (an LE fixup of a selector,
+  `mov edx, SEG` before `mov ds, edx` in an interrupt handler) becomes the flat one, 0, as
+  `mov r, ds` does.
 - `iretw` of a real-mode handler the port never runs: the body of `iretd`.
 - A `cmp` or `test` right before a `jcc` is fused by SR into one conditional jump on `tmpcnd`: a
   replacement of the `cmp` writes `tmpcnd` (`sub tmpcnd, tmp1, 0xffff`), not `eflags`, and the

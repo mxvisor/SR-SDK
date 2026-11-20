@@ -23,11 +23,34 @@
 ; translated code of a DOS4GW game; the game's extern.llinc includes this.
 
 ; The privileged-register and descriptor-table shadows that `mov cr0`, `lsl`,
-; `smsw` and `sidt` are rewritten to load and store (instruction_replacements.sci).
+; `smsw` and `sidt` load and store: SR writes them as the macros below.
 ; Game_DosIdtBase points at a ~2 KB buffer, a fake IDT never dispatched through.
 extern Game_DosCr0
 extern Game_DosDsLimit
 extern Game_DosIdtBase
+
+; mov reg, cr0 and smsw (its low word); mov cr0, reg
+macro READ_CR0 reg
+    load \reg, Game_DosCr0, 4
+endm
+
+macro WRITE_CR0 reg
+    store \reg, Game_DosCr0, 4
+endm
+
+; lsl reg, sel: the limit of DS, whatever the selector (a DOS4GW program asks for DS's)
+macro LSL reg, sel
+    load \reg, Game_DosDsLimit, 4
+endm
+
+; sidt [adr]: the limit (2 bytes), then the base (4 bytes)
+macro SIDT adr
+    mov tmp1, 0x07ff
+    store16 tmp1, \adr, 1
+    load tmp2, Game_DosIdtBase, 4
+    add tmp3, \adr, 2
+    store tmp2, tmp3, 1
+endm
 
 ; The environment of the program as the C library reads it: the guest address
 ; of the array of the addresses of the variables ("NAME=VALUE"), a zero at its
