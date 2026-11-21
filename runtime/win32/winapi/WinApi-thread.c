@@ -135,11 +135,11 @@ void Winapi_ThreadCheckpoint(void)
 {
     struct winapi_thread *t = current_thread;
 
-    if (t == NULL)
+    if ((t == NULL) || (t->id == 1))
     {
         /* the game's main thread sleeping in its own loop: a close of the window ends it here */
         Winapi_StopMainIfExiting();
-        return;
+        if (t == NULL) return;
     }
     SDL_LockMutex(t->lock);
     while (t->suspend > 0) SDL_CondWait(t->cond, t->lock);
@@ -553,6 +553,51 @@ uint32_t CCALL ResetEvent_c(uint32_t a0)
 
     if (h == NULL) return 0;
     h->eh.signaled = 0;
+    return 1;
+}
+
+/* DuplicateHandle of a thread: of the pseudo handle of the current one (GetCurrentThread),
+ * a real handle, which another thread may suspend (the timer thread of the Miles Sound
+ * System suspends the program's thread while it runs the callbacks; the main thread gets
+ * its record here, and stops at its checkpoints while suspended); of a thread's handle,
+ * another handle of the thread.  Other handles are not duplicated (0). */
+uint32_t CCALL DuplicateHandle_c(uint32_t hSourceProcessHandle, uint32_t hSourceHandle, uint32_t hTargetProcessHandle,
+                                 uint32_t lpTargetHandle, uint32_t dwDesiredAccess, uint32_t bInheritHandle, uint32_t dwOptions)
+{
+    struct winapi_thread *t;
+    handle h;
+
+    (void)hSourceProcessHandle; (void)hTargetProcessHandle; (void)dwDesiredAccess; (void)bInheritHandle; (void)dwOptions;
+    if (lpTargetHandle == 0) return 0;
+    if (hSourceHandle == PSEUDO_CURRENT_THREAD)
+    {
+        t = current_thread;
+        if (t == NULL)
+        {
+            t = (struct winapi_thread *)calloc(1, sizeof(*t));
+            if (t == NULL) return 0;
+            t->lock = SDL_CreateMutex();
+            t->cond = SDL_CreateCond();
+            t->refs = 1;                /* the running thread */
+            t->id = current_thread_id;
+            current_thread = t;
+        }
+    }
+    else
+    {
+        h = guest_handle(hSourceHandle, HT_THREAD);
+        if (h == NULL) return 0;
+        t = (struct winapi_thread *)h->oh.obj;
+    }
+
+    h = Winapi_AllocHandle();
+    if (h == NULL) return 0;
+    h->oh.handle_type = HT_THREAD;
+    h->oh.obj = t;
+    SDL_LockMutex(t->lock);
+    t->refs++;
+    SDL_UnlockMutex(t->lock);
+    *(uint32_t *)GAME_GUEST32_TO_PTR(lpTargetHandle) = GAME_PTR_TO_GUEST32(h);
     return 1;
 }
 
