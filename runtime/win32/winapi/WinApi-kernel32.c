@@ -689,6 +689,17 @@ static void resolve_path(const char *src, char *dst)
         return;
     }
 
+    /* "..\name" from the game directory: the directory above it is the game's own, as
+     * the root of the DOS layer's is (a program installed in a directory of its own
+     * beside its data, "..\data\...", finds the data in the game directory) */
+    if (current_directory[0] == 0)
+    {
+        while (src[0] == '.' && src[1] == '.' && (src[2] == '\\' || src[2] == '/'))
+        {
+            src += 3;
+        }
+    }
+
     snprintf(dst, MAX_PATH, "%s", src);
 }
 
@@ -1145,7 +1156,8 @@ uint32_t CCALL GetTempPathA_c(uint32_t nBufferLength, uint32_t lpBuffer)
 }
 
 /* the directories of Windows 95: a program finds them (a DLL compares its own
- * directory with them), but no file of the port is there */
+ * directory with them); no file of the port is there, but the DirectX DLLs of the
+ * layer are found in the system one (system_dll) */
 static uint32_t system_path(const char *path, uint32_t lpBuffer, uint32_t uSize)
 {
     size_t length = strlen(path);
@@ -1163,6 +1175,21 @@ uint32_t CCALL GetWindowsDirectoryA_c(uint32_t lpBuffer, uint32_t uSize)
 uint32_t CCALL GetSystemDirectoryA_c(uint32_t lpBuffer, uint32_t uSize)
 {
     return system_path("C:\\WINDOWS\\SYSTEM", lpBuffer, uSize);
+}
+
+/* the DirectX DLLs that the layer is: a program that looks for them in the system
+ * directory finds them there (SciTech MGL takes DirectDraw for missing without
+ * ddraw.dll); the name of the file, or NULL for any other path */
+static const char *system_dll(const char *path)
+{
+    static const char directory[] = "C:\\WINDOWS\\SYSTEM\\";
+    static const char *const dlls[] = { "ddraw.dll", "dsound.dll", "dinput.dll" };
+    const char *name = path + sizeof(directory) - 1;
+
+    if (strncasecmp(path, directory, sizeof(directory) - 1) != 0) return NULL;
+    for (unsigned int i = 0; i < sizeof(dlls) / sizeof(dlls[0]); i++)
+        if (strcasecmp(name, dlls[i]) == 0) return dlls[i];
+    return NULL;
 }
 
 uint32_t CCALL CloseHandle_c(void *hObject)
@@ -1937,6 +1964,25 @@ void * CCALL FindFirstFileA_c(const char *lpFileName, void *lpFindFileData)
         return INVALID_HANDLE32_VALUE;
     }
 
+    if (system_dll(lpFileName) != NULL)
+    {
+        /* one name, and a search with nothing more to find (no state) */
+        uint8_t *data = (uint8_t *)lpFindFileData;
+
+        ret = Winapi_AllocHandle();
+        if (ret == NULL)
+        {
+            Winapi_SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return INVALID_HANDLE32_VALUE;
+        }
+        ret->handle_type = HT_SEARCH;
+        ret->sh.d = NULL;
+        memset(data, 0, 320);                               /* WIN32_FIND_DATAA */
+        data[0] = 0x20;                                     /* FILE_ATTRIBUTE_ARCHIVE */
+        strcpy((char *)data + 44, system_dll(lpFileName));  /* cFileName */
+        return ret;
+    }
+
     resolve_path(lpFileName, resolved_path);
     lpFileName = resolved_path;
 
@@ -2251,6 +2297,13 @@ uint32_t CCALL FindNextFileA_c(void *hFindFile, void *lpFindFileData)
     if (((handle)hFindFile)->handle_type != HT_SEARCH)
     {
         Winapi_SetLastError(ERROR_INVALID_HANDLE);
+        return 0;
+    }
+
+    if (((handle)hFindFile)->sh.d == NULL)
+    {
+        /* the search of a system DLL (FindFirstFileA): its one name is given */
+        Winapi_SetLastError(ERROR_NO_MORE_FILES);
         return 0;
     }
 
