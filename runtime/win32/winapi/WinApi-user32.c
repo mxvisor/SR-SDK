@@ -670,7 +670,8 @@ static int posted_put(uint32_t target, const msg *m)
 }
 
 /* remove = 0 peeks, remove = 1 takes the first message for this thread */
-static int posted_take(uint32_t target, msg *out, int remove)
+/* the first posted message of the thread target, of the messages min..max (0, 0: any) */
+static int posted_take_range(uint32_t target, msg *out, int remove, uint32_t min, uint32_t max)
 {
     SDL_mutex *lock = posted_get_lock();
     int index, j, found = 0;
@@ -680,6 +681,8 @@ static int posted_take(uint32_t target, msg *out, int remove)
     {
         index = (posted_head + j) % WINAPI_MSG_QUEUE_SIZE;
         if (posted_queue[index].target != target) continue;
+        if (((min != 0) || (max != 0)) &&
+            ((posted_queue[index].m.message < min) || (posted_queue[index].m.message > max))) continue;
 
         *out = posted_queue[index].m;
         if (remove)
@@ -697,6 +700,11 @@ static int posted_take(uint32_t target, msg *out, int remove)
     }
     SDL_UnlockMutex(lock);
     return found;
+}
+
+static int posted_take(uint32_t target, msg *out, int remove)
+{
+    return posted_take_range(target, out, remove, 0, 0);
 }
 
 /* main.c asks the game thread to stop by setting Thread_Exit; the message pump
@@ -743,6 +751,22 @@ extern "C"
 void Winapi_InputPut(const SDL_Event *event)
 {
     SDL_mutex *lock = posted_get_lock();
+
+    /* the keys and the mouse go to a window of the program: before it has one
+     * (CreateWindowExA; DirectDraw's SDL window may be up before it), they are
+     * nobody's (SciTech MGL's window procedure divides the mouse's position by the
+     * size of a display mode it has not set yet) */
+    if (window_thread_id == 0)
+    {
+        switch (event->type)
+        {
+        case SDL_KEYDOWN: case SDL_KEYUP: case SDL_TEXTINPUT:
+        case SDL_MOUSEMOTION: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
+            return;
+        default:
+            break;
+        }
+    }
 
     SDL_LockMutex(lock);
     if (input_count < INPUT_QUEUE_SIZE)
@@ -2728,6 +2752,20 @@ uint32_t CCALL PeekMessageA_c(void *lpMsg, void *hWnd, uint32_t wMsgFilterMin, u
         }
     }
 
+    /* the characters (WM_CHAR, WM_DEADCHAR, WM_SYSCHAR, WM_SYSDEADCHAR), which come only
+     * from TranslateMessage, as posted messages (SciTech MGL takes the character of a
+     * key this way) */
+    if (((wRemoveMsg == 0) || (wRemoveMsg == 1)) && (wMsgFilterMin <= wMsgFilterMax) &&
+        (((wMsgFilterMin >= WM_CHAR) && (wMsgFilterMax <= WM_CHAR + 1)) ||
+         ((wMsgFilterMin >= WM_CHAR + 4) && (wMsgFilterMax <= WM_CHAR + 5))))
+    {
+        msg posted;
+
+        if (!posted_take_range(GetCurrentThreadId_c(), &posted, wRemoveMsg != 0, wMsgFilterMin, wMsgFilterMax)) return 0;
+        if (lpMsg != NULL) *((lpmsg)lpMsg) = posted;
+        return 1;
+    }
+
     eprintf("Unsupported method: %s hWnd=%p min=%u max=%u remove=%u\n", "PeekMessageA", hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg);
     exit(1);
 }
@@ -2848,6 +2886,29 @@ uint32_t CCALL PtInRect_c(const void *lprc, int32_t px, int32_t py)
 
     return 0;
 #undef RC
+}
+
+/* the window procedure (GWL_WNDPROC) of the one window: a program that subclasses its
+ * window (SciTech MGL) gets the messages in its own procedure, and calls the one it
+ * replaced with CallWindowProcA; the other values of a window are not kept (0) */
+uint32_t CCALL SetWindowLongA_c(uint32_t hWnd, uint32_t nIndex, uint32_t dwNewLong)
+{
+    (void)hWnd;
+    if ((int32_t)nIndex == -4)
+    {
+        uint32_t old = (lpfnWndProc != NULL) ? GAME_PTR_TO_GUEST32(lpfnWndProc) : 0;
+
+        lpfnWndProc = (dwNewLong != 0) ? (void *)GAME_GUEST32_TO_PTR(dwNewLong) : NULL;
+        return old;
+    }
+    return 0;
+}
+
+uint32_t CCALL GetWindowLongA_c(uint32_t hWnd, uint32_t nIndex)
+{
+    (void)hWnd;
+    if ((int32_t)nIndex == -4) return (lpfnWndProc != NULL) ? GAME_PTR_TO_GUEST32(lpfnWndProc) : 0;
+    return 0;
 }
 
 uint32_t CCALL RegisterClassA_c(void *lpWndClass)

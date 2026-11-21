@@ -62,6 +62,8 @@ uint32_t CCALL PostMessageA_c(void *hWnd, uint32_t Msg, uint32_t wParam, uint32_
 uint32_t CCALL PostThreadMessageA_c(uint32_t idThread, uint32_t Msg, uint32_t wParam, uint32_t lParam);
 void CCALL PostQuitMessage_c(int32_t nExitCode);
 uint32_t CCALL PtInRect_c(const void *lprc, int32_t px, int32_t py);
+uint32_t CCALL SetWindowLongA_c(uint32_t hWnd, uint32_t nIndex, uint32_t dwNewLong);
+uint32_t CCALL GetWindowLongA_c(uint32_t hWnd, uint32_t nIndex);
 uint32_t CCALL RegisterClassA_c(void *lpWndClass);
 void * CCALL SetCursor_c(PTR32(void) hCursor);
 uint32_t CCALL SetCursorPos_c(int32_t X, int32_t Y);

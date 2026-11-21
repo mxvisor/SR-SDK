@@ -691,15 +691,6 @@ uint32_t CCALL GetWindowDC_c(uint32_t a0)
 }
 #endif
 
-#ifdef STUB_GetWindowLongA
-uint32_t CCALL GetWindowLongA_c(uint32_t a0, uint32_t a1)
-{
-    (void)a0; (void)a1;
-    GAME_STUBLOG("GetWindowLongA");
-    return 0;
-}
-#endif
-
 #ifdef STUB_GetWindowRect
 uint32_t CCALL GetWindowRect_c(uint32_t a0, uint32_t a1)
 {
@@ -1135,15 +1126,6 @@ uint32_t CCALL SetTimer_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
     (void)a0; (void)a1; (void)a2; (void)a3;
     GAME_STUBLOG("SetTimer");
     return 1; /* success */
-}
-#endif
-
-#ifdef STUB_SetWindowLongA
-uint32_t CCALL SetWindowLongA_c(uint32_t a0, uint32_t a1, uint32_t a2)
-{
-    (void)a0; (void)a1; (void)a2;
-    GAME_STUBLOG("SetWindowLongA");
-    return 0;
 }
 #endif
 
