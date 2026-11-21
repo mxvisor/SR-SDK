@@ -154,6 +154,10 @@ static void screen_present(void)
     Game_GlPresentAspect(screen.window, screen.gltex, screen.width, screen.height, 4, 3, 1, 0, Game_GlFilter());
 }
 
+/* the picture of the window's DC; the window itself comes with the first drawing into it
+ * (screen_window): a program that only takes the DC (GetDC for the device's caps, as a
+ * DirectDraw program's library does) opens none, and its DirectDraw screen is the one
+ * window (Android has only one) */
 static void screen_open(void)
 {
     if (screen.pixels != NULL) return;
@@ -161,6 +165,14 @@ static void screen_open(void)
     screen.width = GAME_WINDOW_WIDTH;
     screen.height = GAME_WINDOW_HEIGHT;
     screen.pixels = (uint32_t *)calloc((size_t)screen.width * screen.height, 4);
+}
+
+static void screen_window(void)
+{
+    static int tried;
+
+    if (tried) return;
+    tried = 1;
 
     /* the port's window stays hidden: a Win32 game opens its own */
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
@@ -189,6 +201,7 @@ static void screen_open(void)
 
 static void screen_update(void)
 {
+    screen_window();
     if (screen.gltex == 0) return;
     glBindTexture(GL_TEXTURE_2D, screen.gltex);
     Game_GlTexSubImageBgra(screen.width, screen.height, screen.pixels);
