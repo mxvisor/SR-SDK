@@ -48,6 +48,8 @@ import java.io.PrintWriter;
  */
 public class GameActivity extends SDLActivity {
     private String tag = "SR-SDK";
+    /* the native side starts in this activity (not handed over to UnpackActivity) */
+    private boolean started;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,6 +67,8 @@ public class GameActivity extends SDLActivity {
             startup("no data: to UnpackActivity");
             startActivity(new Intent(this, UnpackActivity.class));
             finish();
+        } else {
+            started = true;
         }
         startup("super.onCreate");
         super.onCreate(savedInstanceState);
@@ -155,6 +159,14 @@ public class GameActivity extends SDLActivity {
     protected void onDestroy() {
         startup("onDestroy");
         super.onDestroy();
+        /* The game has ended (its main returned, or the user closed the activity):
+         * the process would stay, with libmain.so loaded and its data as the game
+         * left it, and a game started again in it would run on that. It ends here
+         * (UnpackActivity, the task's only other activity, finished already). */
+        if (started && isFinishing()) {
+            startup("onDestroy: the process ends");
+            System.exit(0);
+        }
     }
 
     /* libmain.so needs the others; before Android 6 the linker does not look
