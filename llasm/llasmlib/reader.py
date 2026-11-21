@@ -824,6 +824,13 @@ def read_input():
                 continue
             if data.addr in G.proc_list or data.addr in G.dlabel_list:
                 continue
+            # A define read after the data: SR writes the names of a DLL's exports
+            # (define loc_X Name) after its data, which may hold their addresses.
+            if data.addr in G.define_list:
+                named = G.define_list[data.addr]
+                if named in G.proc_list or named in G.dlabel_list:
+                    data.addr = named
+                    continue
             # A pointer may land between two labels, e.g. on a jump table
             # inside a translated procedure: express it from the nearest
             # label before it instead of rejecting it.

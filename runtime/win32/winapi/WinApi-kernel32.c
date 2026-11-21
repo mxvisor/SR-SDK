@@ -1144,6 +1144,27 @@ uint32_t CCALL GetTempPathA_c(uint32_t nBufferLength, uint32_t lpBuffer)
     return (nBufferLength >= sizeof(path)) ? (uint32_t)(sizeof(path) - 1) : (uint32_t)sizeof(path);
 }
 
+/* the directories of Windows 95: a program finds them (a DLL compares its own
+ * directory with them), but no file of the port is there */
+static uint32_t system_path(const char *path, uint32_t lpBuffer, uint32_t uSize)
+{
+    size_t length = strlen(path);
+
+    if (lpBuffer == 0 || uSize <= length) return (uint32_t)(length + 1);
+    memcpy(GUEST_MEM(lpBuffer), path, length + 1);
+    return (uint32_t)length;
+}
+
+uint32_t CCALL GetWindowsDirectoryA_c(uint32_t lpBuffer, uint32_t uSize)
+{
+    return system_path("C:\\WINDOWS", lpBuffer, uSize);
+}
+
+uint32_t CCALL GetSystemDirectoryA_c(uint32_t lpBuffer, uint32_t uSize)
+{
+    return system_path("C:\\WINDOWS\\SYSTEM", lpBuffer, uSize);
+}
+
 uint32_t CCALL CloseHandle_c(void *hObject)
 {
 #ifdef DEBUG_KERNEL32

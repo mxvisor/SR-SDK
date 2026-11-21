@@ -655,15 +655,6 @@ uint32_t CCALL GetSystemDefaultLangID_c(uint32_t a0)
 }
 #endif
 
-#ifdef STUB_GetSystemDirectoryA
-uint32_t CCALL GetSystemDirectoryA_c(uint32_t a0, uint32_t a1)
-{
-    (void)a0; (void)a1;
-    GAME_STUBLOG("GetSystemDirectoryA");
-    return 0;
-}
-#endif
-
 #ifdef STUB_GetSystemPaletteEntries
 uint32_t CCALL GetSystemPaletteEntries_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
 {
@@ -723,15 +714,6 @@ uint32_t CCALL GetWindowTextA_c(uint32_t a0, uint32_t a1, uint32_t a2)
 {
     (void)a0; (void)a1; (void)a2;
     GAME_STUBLOG("GetWindowTextA");
-    return 0;
-}
-#endif
-
-#ifdef STUB_GetWindowsDirectoryA
-uint32_t CCALL GetWindowsDirectoryA_c(uint32_t a0, uint32_t a1)
-{
-    (void)a0; (void)a1;
-    GAME_STUBLOG("GetWindowsDirectoryA");
     return 0;
 }
 #endif

@@ -42,7 +42,9 @@ runtime needs to load it.
         the main module) imports from the DLL by its import table become `proc X public`:
         its calls of them link to the module directly, and the runtime runs the DllMain
         of such a module before the program's entry (GAME_DLL_STATIC of dll_modules.h,
-        made by scons/game.py with imported_names()).
+        made by scons/game.py with imported_names()).  SR names the procedure of a
+        stdcall export `_X@n` X; when the program imports it, the module's sources
+        call it `_X@n`, the name the program links by.
 """
 import os
 import re
@@ -78,8 +80,9 @@ def read_pe(path):
         return data[start:data.index(b'\0', start)].decode('ascii')
 
     exports = []
+    ordinals = {}
     if exp_rva:
-        (_, _, _, _, _, _, _, nnames, addr_f, addr_n, addr_o) = \
+        (_, _, _, _, _, ord_base, _, nnames, addr_f, addr_n, addr_o) = \
             struct.unpack_from('<IIHHIIIIIII', data, at(exp_rva))
         for i in range(nnames):
             name_rva, = struct.unpack_from('<I', data, at(addr_n) + 4 * i)
@@ -88,12 +91,14 @@ def read_pe(path):
             if exp_rva <= func_rva < exp_rva + exp_size:
                 continue                       # forwarded to another DLL
             exports.append((cstr(name_rva), base + func_rva))
-    return base, base + entry if entry else 0, exports
+            ordinals[ord_base + ordinal] = cstr(name_rva)
+    return base, base + entry if entry else 0, exports, ordinals
 
 
 def imported_names(exe, module):
     """The names the PE <exe> imports from the DLL <module> (<module>.dll, the case
-    ignored), by its import table; [] when it imports none."""
+    ignored), by its import table ('#n' for an import by ordinal n); [] when it
+    imports none."""
     data = open(exe, 'rb').read()
     pe = struct.unpack_from('<I', data, 0x3c)[0]
     if data[pe:pe + 4] != b'PE\0\0':
@@ -132,7 +137,9 @@ def imported_names(exe, module):
                 value, = struct.unpack_from('<I', data, thunk)
                 if value == 0:
                     break
-                if not value & 0x80000000:      # by ordinal: no name to link by
+                if value & 0x80000000:          # by ordinal: the DLL's export table names it
+                    names.append('#%d' % (value & 0xffff))
+                else:
                     names.append(cstr(value + 2))
                 thunk += 4
         off += 20
@@ -144,7 +151,7 @@ def label(address):
 
 
 def alias(_module, dll, sci):
-    _, entry, _ = read_pe(dll)
+    _, entry, _, _ = read_pe(dll)
     line = '%s,DllEntry' % label(entry)
     have = open(sci).read() if os.path.exists(sci) else ''
     if entry and line not in have.split():
@@ -154,21 +161,39 @@ def alias(_module, dll, sci):
             out.write(line + '\n')
 
 
+def internal_name(name):
+    """The name SR gives the procedure of an export (SRW_loader.c): a stdcall name
+    `_X@n` becomes X, any other stays as it is."""
+    m = re.match(r'^_([^@]*)@[0-9]', name)    # the first '@', as SR's strchr
+    return m.group(1) if m else name
+
+
 def table(module, dll, master, exe=None):
-    _, entry, exports = read_pe(dll)
+    _, entry, exports, ordinals = read_pe(dll)
     public = set(imported_names(exe, module)) if exe else set()
+    # by ordinal: the name of the DLL's export table, which SR gives the import too
+    public = set(ordinals.get(int(name[1:]), name) if name.startswith('#') else name for name in public)
+    # an imported stdcall name (_X@n): SR named the procedure X, the program calls
+    # _X@n; the module's sources take the name of the import
+    decorated = dict((internal_name(name), name) for name in public if internal_name(name) != name)
+    word = re.compile(r'(?<![\w@?$])(%s)(?![\w@?$])' % '|'.join(map(re.escape, sorted(decorated))))
+    public = set(decorated.get(internal_name(name), name) for name in public)
     directory = os.path.dirname(os.path.abspath(master))
     text = open(master).read()
     rename = dict(re.findall(r'^define (loc_\w+) (\S+)\s*$', text, re.M))
+    rename = dict((key, decorated.get(value, value)) for key, value in rename.items())
     procs = set()
     for name in os.listdir(directory):
         if name.endswith(('.llinc', '.llasm')):
             path = os.path.join(directory, name)
             source = open(path).read()
-            procs.update(re.findall(r'^proc (\S+)', source, re.M))
+            plain = source
+            if decorated:
+                plain = word.sub(lambda m: decorated[m.group(1)], plain)
+            procs.update(re.findall(r'^proc (\S+)', plain, re.M))
             plain = re.sub(r'^proc (\S+) global \S+[ \t]*$',
                            lambda m: 'proc %s%s' % (m.group(1), ' public' if m.group(1) in public else ''),
-                           source, flags=re.M)
+                           plain, flags=re.M)
             if plain != source:
                 with open(path, 'w') as stream:
                     stream.write(plain)

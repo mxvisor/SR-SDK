@@ -102,6 +102,8 @@ uint32_t CCALL _lcreat_c(uint32_t lpPathName, uint32_t iAttribute);
 uint32_t CCALL _lwrite_c(uint32_t hFile, uint32_t lpBuffer, uint32_t uBytes);
 uint32_t CCALL _llseek_c(uint32_t hFile, uint32_t lOffset, uint32_t iOrigin);
 uint32_t CCALL GetTempPathA_c(uint32_t nBufferLength, uint32_t lpBuffer);
+uint32_t CCALL GetWindowsDirectoryA_c(uint32_t lpBuffer, uint32_t uSize);
+uint32_t CCALL GetSystemDirectoryA_c(uint32_t lpBuffer, uint32_t uSize);
 uint32_t CCALL LoadModule_c(uint32_t lpModuleName, uint32_t lpParameterBlock);
 /* the start of Winapi_GetTicks (Linux) */
 void Winapi_InitTicks(void);
