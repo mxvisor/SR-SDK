@@ -459,6 +459,43 @@ void Winapi_RetraceFlip(void)
     reads = now_reads;
 }
 
+/* The primary of a flip chain as a Lock found it: a game that flips shows its frames
+ * with Flip, and its Lock of the front buffer (a library that takes the pages'
+ * addresses with a Lock of each, every frame) shows nothing unless it wrote there */
+static struct IDirectDrawSurface_c *front_locked;
+static uint8_t *front_copy;
+static size_t front_copy_size;
+
+static void FrontLocked(struct IDirectDrawSurface_c *s)
+{
+    size_t size = (size_t)s->height * s->pitch;
+
+    front_locked = NULL;
+    if (!s->primary || !s->flipped || (s->lpBackbuffer == NULL)) return;
+#ifdef GAME_D3D_GL
+    if (Winapi_Direct3DGL()) return;
+#endif
+    if (size > front_copy_size)
+    {
+        free(front_copy);
+        front_copy = (uint8_t *)malloc(size);
+        front_copy_size = (front_copy != NULL) ? size : 0;
+        if (front_copy == NULL) return;
+    }
+    memcpy(front_copy, s->pixels, size);
+    front_locked = s;
+}
+
+/* at its Unlock: the front buffer is as the Lock found it, so the screen shows it already */
+static int FrontUnchanged(struct IDirectDrawSurface_c *s)
+{
+    int same = (front_locked == s) && !palette_pending &&
+               (memcmp(front_copy, s->pixels, (size_t)s->height * s->pitch) == 0);
+
+    front_locked = NULL;
+    return same;
+}
+
 static void Present(struct IDirectDraw_c *dd)
 {
     palette_pending = 0;
@@ -511,6 +548,7 @@ static struct IDirectDrawSurface_c *NewSurface(struct IDirectDraw_c *dd, uint32_
 
 static void FreeSurface(struct IDirectDrawSurface_c *s)
 {
+    if (front_locked == s) front_locked = NULL;
     if (s->palette != NULL) s->palette->RefCount--;
     if (s->clipper != NULL) s->clipper->RefCount--;
     if (s->zsurf != NULL) IDirectDrawSurface_Release_c(s->zsurf);
@@ -1837,6 +1875,7 @@ uint32_t CCALL IDirectDrawSurface_Lock_c(struct IDirectDrawSurface_c *lpThis, vo
     lpDDSurfaceDesc->dwFlags |= DDSD_LPSURFACE;
     lpDDSurfaceDesc->lpSurface = p;
     lpThis->locked = 1;
+    FrontLocked(lpThis);
 
 #ifdef GAME_D3D_GL
     /* the guest reads the pixels: the memory wants the 3D so far */
@@ -1945,7 +1984,10 @@ uint32_t CCALL IDirectDrawSurface_Unlock_c(struct IDirectDrawSurface_c *lpThis, 
     /* the guest wrote the pixels (or a palette): under the 3D drawn so far */
     if (Winapi_Direct3DGL()) Winapi_D3dGLUpload(lpThis);
 #endif
-    if (lpThis->primary) Present(lpThis->dd);
+    if (lpThis->primary)
+    {
+        if (!FrontUnchanged(lpThis)) Present(lpThis->dd);
+    }
     else if (lpThis->backbuffer && lpThis->dd->Primary != NULL && !lpThis->dd->Primary->flipped)
     {
         /* the game draws into the back buffer and never flips it; one that flips
