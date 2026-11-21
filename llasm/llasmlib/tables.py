@@ -32,8 +32,11 @@ _LL_NAME_OK = re.compile(r'[a-zA-Z$._][a-zA-Z$._0-9]*\Z')
 
 
 def _llref(name):
-    """LLVM IR global value reference; quote names that are not bare identifiers
-    (stdcall imports like _grBufferClear@12 contain @)."""
+    """LLVM IR global value reference; quote names that are not bare identifiers.
+    A stdcall name (_AIL_startup@0, the export of a recompiled DLL the program links
+    by) gets $ for @: an ELF linker reads name@version, and a shared library (the
+    Android build) fails on a defined symbol of an unknown version."""
+    name = name.replace('@', '$')
     if name and _LL_NAME_OK.match(name):
         return "@" + name
     return '@"' + name.replace('\\', '\\\\').replace('"', '\\"') + '"'
