@@ -1601,14 +1601,14 @@ uint32_t CCALL IDirectDrawSurface_EnumAttachedSurfaces_c(struct IDirectDrawSurfa
 {
     struct IDirectDrawSurface_c *attached[4];
     struct _ddsurfacedesc *desc;
-    uint32_t i, count = 0, args[3];
+    uint32_t i, count = 0, ring = 4, args[3];
 
     if ((lpThis == NULL) || (lpEnumSurfacesCallback == NULL)) return DDERR_INVALIDPARAMS;
 
     if (lpThis->primary && (lpThis->lpBackbuffer != NULL)) attached[count++] = lpThis->lpBackbuffer;
     /* the chain is a ring: the front buffer is attached to its last back buffer */
     if (lpThis->backbuffer && (lpThis->dd != NULL) && (lpThis->dd->Primary != NULL) &&
-        (lpThis->dd->Primary->lpBackbuffer == lpThis)) attached[count++] = lpThis->dd->Primary;
+        (lpThis->dd->Primary->lpBackbuffer == lpThis)) { ring = count; attached[count++] = lpThis->dd->Primary; }
     if (lpThis->zsurf != NULL) attached[count++] = lpThis->zsurf;
     if (lpThis->lpmip != NULL) attached[count++] = lpThis->lpmip;
     if (count == 0) return DD_OK;
@@ -1621,7 +1621,11 @@ uint32_t CCALL IDirectDrawSurface_EnumAttachedSurfaces_c(struct IDirectDrawSurfa
         memset(desc, 0, sizeof(*desc));
         desc->dwSize = sizeof(*desc);
         GetSurfaceDesc(attached[i], desc);
-        attached[i]->RefCount++;
+        /* not the front buffer through the ring: a chain of more back buffers than the one
+         * made here (MGL asks for triple buffering) would have one more back buffer there,
+         * one that goes with the front buffer, and MGL releases only the front buffer: the
+         * reference would keep it, and the next display mode's primary would not be made */
+        if (i != ring) attached[i]->RefCount++;
         args[0] = GUEST_ADDR(attached[i]);
         args[1] = GUEST_ADDR(desc);
         args[2] = GUEST_ADDR(lpContext);
