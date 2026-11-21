@@ -74,6 +74,27 @@ ROOT = Dir('#').abspath                         # the game
 SDK_ROOT = os.path.dirname(Dir('.').srcnode().abspath)
 SR_ROOT = os.path.join(SDK_ROOT, 'SR')
 
+
+def git_version(path):
+    # The version of a repository, for the OSD: <tag>.<commits after it>+git<hash>,
+    # -dirty with changes not committed (git describe); 0.<commits> with no tag yet,
+    # "unknown" outside git.
+    def git(*args):
+        try:
+            return subprocess.run(['git', '-C', path] + list(args), stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, universal_newlines=True).stdout.strip()
+        except OSError:
+            return ''
+    described = git('describe', '--tags', '--long', '--dirty', '--abbrev=7')
+    match = re.match(r'^(.+)-(\d+)-g([0-9a-f]+)(-dirty)?$', described)
+    if match:
+        return '%s.%s+git%s%s' % (match.group(1), match.group(2), match.group(3), match.group(4) or '')
+    commit = git('describe', '--always', '--dirty', '--abbrev=7')
+    count = git('rev-list', '--count', 'HEAD')
+    if not commit or not count:
+        return 'unknown'
+    return '0.%s+git%s' % (count, commit)
+
 # A repository may build several programs of one game (another exe of the same
 # disc): game/ is its main target, game-<name>/ the others, each with a game.cfg
 # of its own; game/game.cfg lists them (targets=). `scons target=<name>` builds
@@ -861,6 +882,17 @@ if want('obj'):
         env.Append(CPPDEFINES=['GAME_GLIDE'])
     if WINDIRECT:
         env.Append(CPPDEFINES=['GAME_WINDIRECT'])
+    # game_version.h: the versions of the SDK and of the game (Game_osd.c), rewritten
+    # only when they change, so a commit rebuilds one file
+    version_header_dir = os.path.join(obj_device, 'include')
+    os.makedirs(version_header_dir, exist_ok=True)
+    version_header = ('#define GAME_SDK_VERSION "%s"\n#define GAME_VERSION "%s"\n'
+                      % (git_version(SDK_ROOT), git_version(ROOT)))
+    version_header_path = os.path.join(version_header_dir, 'game_version.h')
+    if not os.path.exists(version_header_path) or open(version_header_path).read() != version_header:
+        with open(version_header_path, 'w') as stream:
+            stream.write(version_header)
+    env.Append(CPPPATH=[version_header_dir])
     if DLL_MODULES:
         # the DLLs the runtime loads by name (WinApi-process.c): dll_modules.h has X(name) per module
         dll_header_dir = os.path.join(obj_device, 'include')

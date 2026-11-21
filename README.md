@@ -50,7 +50,7 @@ else is SR-SDK's.
   XMIDI/MIDI synthesized with TinySoundFont, FM music on an emulated OPL2.
 - **The port's own frame**: a resizable window or full screen that keeps the picture's
   shape; picture filters through OpenGL; an on-screen panel on one key (F12) for the
-  port's settings, saved in `<program>.cfg`; gamepads; on-screen buttons on Android; the
+  port's settings, saved in `<program>.cfg`, and the versions of the port and of the SDK (from git); gamepads; on-screen buttons on Android; the
   gyroscope of a phone as the mouse of a DOS game (a mod);
   crash reports with the guest's registers.
 - **Checks**: `tools/regress/run_all.sh` builds and runs the ports a workspace lists under
@@ -64,20 +64,21 @@ else in it is written for one game. A name links to the port's repository, where
 published.
 
 <!-- ports -->
-| Game | Original | Builds | State |
-|---|---|---|---|
-| [Comix Zone](https://github.com/mxvisor/comix_zone-recomp) | Windows 95: WinG, Miles | Linux, Windows, Android | plays |
-| [Cyberia](https://github.com/mxvisor/cyberia-recomp) | DOS, DOS/4GW | Linux, Windows, Android | plays |
-| [Ignition](https://github.com/mxvisor/ignition-recomp) | three programs: DOS; Windows, DirectDraw; Windows, Glide (3dfx) | Linux, Windows, Android | all three play |
-| [Nightmare Creatures](https://github.com/mxvisor/nightmare_creatures-recomp) | Windows, Direct3D | Linux, Windows, Android | menus, levels, fighting; a full playthrough not checked |
-| [Take No Prisoners](https://github.com/mxvisor/take_no_prisoners-recomp) | Windows, DirectDraw and Direct3D | Linux, Windows, Android | plays, with known bugs |
-| Mass Destruction | DOS, DOS/4GW | Linux, Windows, Android | plays; an enhanced renderer (mod) |
-| Incoming | Windows, Direct3D | Linux, Windows, Android | plays |
-| Need for Speed III: Hot Pursuit | Windows, Direct3D and Glide | Linux, Windows | menus and races |
-| Pitfall: The Mayan Adventure | Windows 95, GDI | Linux, Windows | plays; the settings dialog not yet |
-| Syndicate | DOS (with its intro program) | Linux, Windows, Android | intro, menus, a mission's start |
-| The Lion King | DOS, DOS/4G | Linux, Windows, Android | plays: levels, sound (DSMI) |
-| Ecstatica II | two programs: DOS, DOS/4GW; Windows 95 (the official patch's): DirectDraw, DirectSound, MIDI, its music driver's DLL | DOS: Linux, Windows, Android; Windows 95: Linux, Windows | work in progress: in both programs the intro with music and sound, the menu |
+| Game | Original | Engines and libraries | Builds | State |
+|---|---|---|---|---|
+| [Comix Zone](https://github.com/mxvisor/comix_zone-recomp) | Windows 95 | WinG; Miles Sound System (XMIDI music) | Linux, Windows, Android | plays |
+| [Cyberia](https://github.com/mxvisor/cyberia-recomp) | DOS, DOS/4GW | Watcom C/C++32; VGA mode 13h; the game's own Sound Blaster driver | Linux, Windows, Android | plays |
+| [Ignition](https://github.com/mxvisor/ignition-recomp) | three programs: DOS; Windows, DirectDraw; Windows, Glide (3dfx) | DOS: Watcom C/C++32, VESA, a software renderer, Sound Blaster; Windows: Visual C++, DirectDraw, DirectSound, DirectInput; 3dfx: the same with Glide 2 | Linux, Windows, Android | all three play |
+| [Nightmare Creatures](https://github.com/mxvisor/nightmare_creatures-recomp) | Windows, Direct3D | Visual C++; Direct3D 2 (`DrawPrimitive`), DirectSound, DirectInput; the IJG JPEG library; MCI CD audio | Linux, Windows, Android | menus, levels, fighting; a full playthrough not checked |
+| [Take No Prisoners](https://github.com/mxvisor/take_no_prisoners-recomp) | Windows, DirectDraw and Direct3D | Visual C++; DirectDraw, Direct3D 1, DirectSound, DirectInput; Video for Windows (AVI); MIDI streams | Linux, Windows, Android | plays, with known bugs |
+| Mass Destruction | DOS, DOS/4GW | Watcom C/C++32; the game's own software 3D renderer on VGA; Miles Sound System (AIL 3); FLIC movies | Linux, Windows, Android | plays; an enhanced renderer (mod) |
+| Incoming | Windows, Direct3D | Visual C++; Direct3D 2, DirectSound, DirectInput | Linux, Windows, Android | plays |
+| Need for Speed III: Hot Pursuit | Windows, Direct3D and Glide | Watcom C/C++; EA's THRASH drivers (Direct3D, Glide 2), EA's sound driver (`EACSND.DLL`); DirectInput | Linux, Windows | menus and races |
+| Pitfall: The Mayan Adventure | Windows 95, GDI | the game's 68000 code translated to x86; GDI DIB sections; Miles Sound System (WAIL32); MCI CD audio | Linux, Windows | plays; the settings dialog not yet |
+| Syndicate | DOS (with its intro program) | Watcom C/C++32, DOS/4GW; VGA; Miles AIL/32 2.x (Ad Lib FM music, Sound Blaster effects) | Linux, Windows, Android | intro, menus, a mission's start |
+| The Lion King | DOS, DOS/4G | Watcom C/C++32; VGA mode 13h; DSMI (Otto Chrons's sound library) | Linux, Windows, Android | plays: levels, sound (DSMI) |
+| Ecstatica II | two programs: DOS, DOS/4GW; Windows 95 (the official patch's) | DOS: Watcom C/C++32, VESA 640×480; Windows 95: Watcom, DirectDraw, DirectSound, Sound Images' music driver (`SIMD_W95.DLL`) | DOS: Linux, Windows, Android; Windows 95: Linux, Windows | work in progress: in both programs the intro with music and sound, the menu |
+| Grand Theft Auto | four programs: DOS, DOS/4G (256 colours; high colour; 3dfx); Windows 95 | DMA Design's engine; DOS: Watcom C/C++32, VESA, Miles Sound System, Glide 2 (the 3dfx program); Windows 95: Visual C++, SciTech MGL on DirectDraw, Miles Sound System 3.6, Smacker | 3dfx and 256 colours: Linux, Windows, Android; Windows 95: Linux, Windows, Android | work in progress: the 3dfx (the main one) and 256-colour programs play; the Windows 95 one being finished; the high-colour one not yet |
 <!-- /ports -->
 
 ## A game repository

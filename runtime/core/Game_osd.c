@@ -58,6 +58,8 @@ void Glide_OsdItems(void);
 #ifndef GAME_NAME
 #define GAME_NAME "game"
 #endif
+/* GAME_SDK_VERSION, GAME_VERSION: made by scons/game.py from git */
+#include "game_version.h"
 
 #define OSD_ITEMS 16
 /* the values of a list that are shown */
@@ -762,7 +764,7 @@ static void gamepad_text(char *text, size_t size)
     if (count > 1) snprintf(text + strlen(text), size - strlen(text), " (+%d)", count - 1);
 }
 
-#define INFO_LINES 4
+#define INFO_LINES 6
 #define PANEL_ROWS (OSD_ITEMS + 1 + OSD_LIST_MAX)
 
 enum { LINE_ITEM, LINE_GREY, LINE_VALUE };
@@ -823,6 +825,8 @@ void Game_OsdDraw(SDL_Renderer *renderer, int width, int height)
     if (osd_shown)
     {
         snprintf(info_text[info++], sizeof(info_text[0]), "%s", GAME_NAME);
+        snprintf(info_text[info++], sizeof(info_text[0]), "SDK ver: %s", GAME_SDK_VERSION);
+        snprintf(info_text[info++], sizeof(info_text[0]), "Game ver: %s", GAME_VERSION);
         if (frame_width > 0)
         {
             snprintf(info_text[info++], sizeof(info_text[0]), "Picture %dx%d, %s", frame_width, frame_height, frame_output);
