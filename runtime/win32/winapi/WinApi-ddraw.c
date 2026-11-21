@@ -870,21 +870,35 @@ uint32_t CCALL IDirectDraw_Compact_c(struct IDirectDraw_c *lpThis)
     return DD_OK;
 }
 
-uint32_t CCALL IDirectDraw_CreateClipper_c(struct IDirectDraw_c *lpThis, uint32_t param1, PTR32(void)* param2, void * param3)
+static uint32_t new_clipper(PTR32(void)* lplpDDClipper)
 {
-    lpThis = DDBase(lpThis);
     struct IDirectDrawClipper_c *clipper;
-
-    (void)param1;
-    if ((lpThis == NULL) || (param2 == NULL) || (param3 != NULL)) return DDERR_INVALIDPARAMS;
 
     clipper = (struct IDirectDrawClipper_c *)x86_malloc(sizeof(struct IDirectDrawClipper_c));
     if (clipper == NULL) return DDERR_OUTOFMEMORY;
 
     clipper->lpVtbl = &IDirectDrawClipperVtbl_asm2c;
     clipper->RefCount = 1;
-    *param2 = clipper;
+    *lplpDDClipper = clipper;
     return DD_OK;
+}
+
+uint32_t CCALL IDirectDraw_CreateClipper_c(struct IDirectDraw_c *lpThis, uint32_t param1, PTR32(void)* param2, void * param3)
+{
+    lpThis = DDBase(lpThis);
+
+    (void)param1;
+    if ((lpThis == NULL) || (param2 == NULL) || (param3 != NULL)) return DDERR_INVALIDPARAMS;
+    return new_clipper(param2);
+}
+
+/* the export of ddraw.dll: a clipper of no DirectDraw object (SciTech MGL finds it with
+ * GetProcAddress) */
+uint32_t CCALL DirectDrawCreateClipper_c(uint32_t dwFlags, PTR32(void)* lplpDDClipper, void *pUnkOuter)
+{
+    (void)dwFlags;
+    if ((lplpDDClipper == NULL) || (pUnkOuter != NULL)) return DDERR_INVALIDPARAMS;
+    return new_clipper(lplpDDClipper);
 }
 
 uint32_t CCALL IDirectDraw_CreatePalette_c(struct IDirectDraw_c *lpThis, uint32_t dwFlags, void * lpColorTable, PTR32(void)* lplpDDPalette, void * pUnkOuter)
@@ -1540,9 +1554,44 @@ uint32_t CCALL IDirectDrawSurface_DeleteAttachedSurface_c(struct IDirectDrawSurf
     return DDERR_UNSUPPORTED;
 }
 
-uint32_t CCALL IDirectDrawSurface_EnumAttachedSurfaces_c(struct IDirectDrawSurface_c */*lpThis*/, void * /*param1*/, void * /*param2*/)
+static uint32_t GetSurfaceDesc(struct IDirectDrawSurface_c *lpThis, struct _ddsurfacedesc *lpDDSurfaceDesc);
+
+/* the surfaces attached to a surface (the next buffer of a flipping chain, a Z-buffer, the
+ * next level of a mipmap), each with a reference of its own for the callback, as
+ * DirectDraw: SciTech MGL walks its flipping chain this way */
+uint32_t CCALL IDirectDrawSurface_EnumAttachedSurfaces_c(struct IDirectDrawSurface_c *lpThis, void *lpContext, void *lpEnumSurfacesCallback)
 {
-    return DDERR_UNSUPPORTED;
+    struct IDirectDrawSurface_c *attached[4];
+    struct _ddsurfacedesc *desc;
+    uint32_t i, count = 0, args[3];
+
+    if ((lpThis == NULL) || (lpEnumSurfacesCallback == NULL)) return DDERR_INVALIDPARAMS;
+
+    if (lpThis->primary && (lpThis->lpBackbuffer != NULL)) attached[count++] = lpThis->lpBackbuffer;
+    /* the chain is a ring: the front buffer is attached to its last back buffer */
+    if (lpThis->backbuffer && (lpThis->dd != NULL) && (lpThis->dd->Primary != NULL) &&
+        (lpThis->dd->Primary->lpBackbuffer == lpThis)) attached[count++] = lpThis->dd->Primary;
+    if (lpThis->zsurf != NULL) attached[count++] = lpThis->zsurf;
+    if (lpThis->lpmip != NULL) attached[count++] = lpThis->lpmip;
+    if (count == 0) return DD_OK;
+
+    desc = (struct _ddsurfacedesc *)x86_malloc(sizeof(struct _ddsurfacedesc));
+    if (desc == NULL) return DDERR_OUTOFMEMORY;
+
+    for (i = 0; i < count; i++)
+    {
+        memset(desc, 0, sizeof(*desc));
+        desc->dwSize = sizeof(*desc);
+        GetSurfaceDesc(attached[i], desc);
+        attached[i]->RefCount++;
+        args[0] = GUEST_ADDR(attached[i]);
+        args[1] = GUEST_ADDR(desc);
+        args[2] = GUEST_ADDR(lpContext);
+        if (Winapi_CallGuest(GUEST_ADDR(lpEnumSurfacesCallback), 3, args) != DDENUMRET_OK) break;
+    }
+
+    x86_free(desc);
+    return DD_OK;
 }
 
 uint32_t CCALL IDirectDrawSurface_EnumOverlayZOrders_c(struct IDirectDrawSurface_c */*lpThis*/, uint32_t /*param1*/, void * /*param2*/, void * /*param3*/)

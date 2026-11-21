@@ -333,6 +333,7 @@ struct winapi_proc { const char *name; void (*proc)(void); };
 #define WINAPI_PROC_ENTRY(name) { #name, name##_asm2c },
 WINAPI_PROC_EXTERN(MessageBoxA)
 WINAPI_PROC_EXTERN(DirectDrawCreate)
+WINAPI_PROC_EXTERN(DirectDrawCreateClipper)
 WINAPI_PROC_EXTERN(DirectSoundCreate)
 #ifdef GAME_EXTRA_PROCS
 GAME_EXTRA_PROCS(WINAPI_PROC_EXTERN)
@@ -344,6 +345,7 @@ GAME_EXTRA_PROCS(WINAPI_PROC_EXTERN)
 static const struct winapi_proc winapi_proc_table[] = {
     WINAPI_PROC_ENTRY(MessageBoxA)
     WINAPI_PROC_ENTRY(DirectDrawCreate)
+    WINAPI_PROC_ENTRY(DirectDrawCreateClipper)
     WINAPI_PROC_ENTRY(DirectSoundCreate)
 #ifdef GAME_EXTRA_PROCS
     GAME_EXTRA_PROCS(WINAPI_PROC_ENTRY)

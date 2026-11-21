@@ -25,6 +25,7 @@ include llasm.llinc
 include Game-asm-calls.llinc
 
 func DirectDrawCreate_c *lpGUID, *lplpDD, *pUnkOuter
+func DirectDrawCreateClipper_c dwFlags, *lplpDDClipper, *pUnkOuter
 
 func IDirectDraw_QueryInterface_c *lpThis, *riid, *ppvObj
 func IDirectDraw_AddRef_c *lpThis
@@ -123,6 +124,19 @@ proc DirectDrawCreate_asm2c public
         Call_Asm_Return 3
 
 endp ; end procedure DirectDrawCreate_asm2c
+
+proc DirectDrawCreateClipper_asm2c public
+
+; [esp + 3*4] = IUnknown             *pUnkOuter
+; [esp + 2*4] = LPDIRECTDRAWCLIPPER  *lplpDDClipper
+; [esp +   4] = DWORD                dwFlags
+; [esp      ] = return address
+
+        Call_Asm_Stack3 DirectDrawCreateClipper_c
+
+        Call_Asm_Return 3
+
+endp ; end procedure DirectDrawCreateClipper_asm2c
 
 
 proc IDirectDraw_QueryInterface_asm2c public
