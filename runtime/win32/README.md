@@ -6,6 +6,7 @@
 | `winapi/` | the Win32 API layer: kernel32, user32, gdi32, DirectDraw, Direct3D, DirectInput, DirectSound, winmm, MCI, MIDI output, avifile, msvfw, the registry and the game's config file; `WinApi-runtime.c` (start-up, data and write roots, the vfs, file handles, the disc, CD audio), `Game_RuntimeGlue.c`; `winapi/llasm/` is its llasm glue. `winapi=no` of `game.cfg` leaves it out |
 | `glide/` | the host of the Glide layer (`runtime/core/glide`, `glide=yes`): DirectDraw's window and retrace |
 | `gl/` | Direct3D on OpenGL (`d3d_gl=yes`) |
+| `windirect/` | SciTech WinDirect (`WDIR32.DLL`, `windirect=yes`): what SciTech MGL asks of it on its DirectDraw path, found by `GetProcAddress`; WinDirect's own full-screen mode and event queue are not there |
 
 ## Settings
 

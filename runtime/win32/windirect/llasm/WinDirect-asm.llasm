@@ -1,0 +1,488 @@
+;;
+;;  Copyright (C) 2026 mxvisor
+;;
+;;  Permission is hereby granted, free of charge, to any person obtaining a copy of
+;;  this software and associated documentation files (the "Software"), to deal in
+;;  the Software without restriction, including without limitation the rights to
+;;  use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+;;  of the Software, and to permit persons to whom the Software is furnished to do
+;;  so, subject to the following conditions:
+;;
+;;  The above copyright notice and this permission notice shall be included in all
+;;  copies or substantial portions of the Software.
+;;
+;;  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+;;  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+;;  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+;;  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+;;  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+;;  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+;;  SOFTWARE.
+;;
+
+
+;; The bridges of WDIR32.DLL (cdecl: the caller removes the arguments): the guest's
+;; arguments to WinDirect.c.
+
+include llasm.llinc
+include Game-asm-calls.llinc
+
+func WD_setSuspendAppCallback_c callback
+
+proc WD_setSuspendAppCallback_asm2c public
+
+        Call_Asm_Stack1 WD_setSuspendAppCallback_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_setSuspendAppCallback_asm2c
+
+func PM_getBIOSSelector_c
+
+proc PM_getBIOSSelector_asm2c public
+
+        Call_Asm_Stack0 PM_getBIOSSelector_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_getBIOSSelector_asm2c
+
+func PM_allocRealSeg_c size, sel, off, r_seg, r_off
+
+proc PM_allocRealSeg_asm2c public
+
+        Call_Asm_Stack5 PM_allocRealSeg_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_allocRealSeg_asm2c
+
+func PM_saveDS_c
+
+proc PM_saveDS_asm2c public
+
+        Call_Asm_Stack0 PM_saveDS_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_saveDS_asm2c
+
+func WD_restoreGDI_c
+
+proc WD_restoreGDI_asm2c public
+
+        Call_Asm_Stack0 WD_restoreGDI_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_restoreGDI_asm2c
+
+func WD_registerFullScreenWindow_c hwnd
+
+proc WD_registerFullScreenWindow_asm2c public
+
+        Call_Asm_Stack1 WD_registerFullScreenWindow_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_registerFullScreenWindow_asm2c
+
+func WD_setMouseCallback_c callback
+
+proc WD_setMouseCallback_asm2c public
+
+        Call_Asm_Stack1 WD_setMouseCallback_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_setMouseCallback_asm2c
+
+func WD_setMousePos_c x, y
+
+proc WD_setMousePos_asm2c public
+
+        Call_Asm_Stack2 WD_setMousePos_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_setMousePos_asm2c
+
+func WD_startFullScreen_c
+
+proc WD_startFullScreen_asm2c public
+
+        Call_Asm_Stack0 WD_startFullScreen_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_startFullScreen_asm2c
+
+func WD_changeResolution_c
+
+proc WD_changeResolution_asm2c public
+
+        Call_Asm_Stack0 WD_changeResolution_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_changeResolution_asm2c
+
+func WD_getEvent_c
+
+proc WD_getEvent_asm2c public
+
+        Call_Asm_Stack0 WD_getEvent_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_getEvent_asm2c
+
+func WD_peekEvent_c
+
+proc WD_peekEvent_asm2c public
+
+        Call_Asm_Stack0 WD_peekEvent_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_peekEvent_asm2c
+
+func WD_postEvent_c
+
+proc WD_postEvent_asm2c public
+
+        Call_Asm_Stack0 WD_postEvent_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_postEvent_asm2c
+
+func WD_flushEvent_c
+
+proc WD_flushEvent_asm2c public
+
+        Call_Asm_Stack0 WD_flushEvent_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_flushEvent_asm2c
+
+func WD_haltEvent_c
+
+proc WD_haltEvent_asm2c public
+
+        Call_Asm_Stack0 WD_haltEvent_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_haltEvent_asm2c
+
+func WD_setTimerTick_c
+
+proc WD_setTimerTick_asm2c public
+
+        Call_Asm_Stack0 WD_setTimerTick_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_setTimerTick_asm2c
+
+func WD_isSafeMode_c
+
+proc WD_isSafeMode_asm2c public
+
+        Call_Asm_Stack0 WD_isSafeMode_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_isSafeMode_asm2c
+
+func WD_doSuspendApp_c
+
+proc WD_doSuspendApp_asm2c public
+
+        Call_Asm_Stack0 WD_doSuspendApp_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_doSuspendApp_asm2c
+
+func WD_registerEventProc_c
+
+proc WD_registerEventProc_asm2c public
+
+        Call_Asm_Stack0 WD_registerEventProc_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_registerEventProc_asm2c
+
+func WD_setAppInstance_c
+
+proc WD_setAppInstance_asm2c public
+
+        Call_Asm_Stack0 WD_setAppInstance_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_setAppInstance_asm2c
+
+func WD_getMousePos_c
+
+proc WD_getMousePos_asm2c public
+
+        Call_Asm_Stack0 WD_getMousePos_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure WD_getMousePos_asm2c
+
+func PM_getByte_c
+
+proc PM_getByte_asm2c public
+
+        Call_Asm_Stack0 PM_getByte_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_getByte_asm2c
+
+func PM_getWord_c
+
+proc PM_getWord_asm2c public
+
+        Call_Asm_Stack0 PM_getWord_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_getWord_asm2c
+
+func PM_getLong_c
+
+proc PM_getLong_asm2c public
+
+        Call_Asm_Stack0 PM_getLong_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_getLong_asm2c
+
+func PM_setByte_c
+
+proc PM_setByte_asm2c public
+
+        Call_Asm_Stack0 PM_setByte_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_setByte_asm2c
+
+func PM_setWord_c
+
+proc PM_setWord_asm2c public
+
+        Call_Asm_Stack0 PM_setWord_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_setWord_asm2c
+
+func PM_setLong_c
+
+proc PM_setLong_asm2c public
+
+        Call_Asm_Stack0 PM_setLong_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_setLong_asm2c
+
+func PM_memcpynf_c
+
+proc PM_memcpynf_asm2c public
+
+        Call_Asm_Stack0 PM_memcpynf_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_memcpynf_asm2c
+
+func PM_memcpyfn_c
+
+proc PM_memcpyfn_asm2c public
+
+        Call_Asm_Stack0 PM_memcpyfn_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_memcpyfn_asm2c
+
+func PM_createSelector_c
+
+proc PM_createSelector_asm2c public
+
+        Call_Asm_Stack0 PM_createSelector_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_createSelector_asm2c
+
+func PM_freeSelector_c
+
+proc PM_freeSelector_asm2c public
+
+        Call_Asm_Stack0 PM_freeSelector_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_freeSelector_asm2c
+
+func PM_mapPhysicalAddr_c
+
+proc PM_mapPhysicalAddr_asm2c public
+
+        Call_Asm_Stack0 PM_mapPhysicalAddr_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_mapPhysicalAddr_asm2c
+
+func PM_mapRealPointer_c
+
+proc PM_mapRealPointer_asm2c public
+
+        Call_Asm_Stack0 PM_mapRealPointer_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_mapRealPointer_asm2c
+
+func PM_freeRealSeg_c
+
+proc PM_freeRealSeg_asm2c public
+
+        Call_Asm_Stack0 PM_freeRealSeg_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_freeRealSeg_asm2c
+
+func PM_callRealMode_c
+
+proc PM_callRealMode_asm2c public
+
+        Call_Asm_Stack0 PM_callRealMode_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_callRealMode_asm2c
+
+func PM_int86_c
+
+proc PM_int86_asm2c public
+
+        Call_Asm_Stack0 PM_int86_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_int86_asm2c
+
+func PM_int86x_c
+
+proc PM_int86x_asm2c public
+
+        Call_Asm_Stack0 PM_int86x_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_int86x_asm2c
+
+func PM_availableMemory_c
+
+proc PM_availableMemory_asm2c public
+
+        Call_Asm_Stack0 PM_availableMemory_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_availableMemory_asm2c
+
+func VF_available_c
+
+proc VF_available_asm2c public
+
+        Call_Asm_Stack0 VF_available_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure VF_available_asm2c
+
+func VF_init_c
+
+proc VF_init_asm2c public
+
+        Call_Asm_Stack0 VF_init_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure VF_init_asm2c
+
+func VF_exit_c
+
+proc VF_exit_asm2c public
+
+        Call_Asm_Stack0 VF_exit_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure VF_exit_asm2c
+
+func PM_setBankA_c
+
+proc PM_setBankA_asm2c public
+
+        Call_Asm_Stack0 PM_setBankA_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_setBankA_asm2c
+
+func PM_setBankAB_c
+
+proc PM_setBankAB_asm2c public
+
+        Call_Asm_Stack0 PM_setBankAB_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_setBankAB_asm2c
+
+func PM_setCRTStart_c
+
+proc PM_setCRTStart_asm2c public
+
+        Call_Asm_Stack0 PM_setCRTStart_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_setCRTStart_asm2c
+
+func PM_getRMvect_c
+
+proc PM_getRMvect_asm2c public
+
+        Call_Asm_Stack0 PM_getRMvect_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_getRMvect_asm2c
+
+func PM_setRMvect_c
+
+proc PM_setRMvect_asm2c public
+
+        Call_Asm_Stack0 PM_setRMvect_c
+
+        Call_Asm_Return 0
+
+endp ; end procedure PM_setRMvect_asm2c

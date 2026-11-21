@@ -249,6 +249,11 @@ if WINAPI:
 GLIDE = (WINAPI or PLATFORM == 'dos') and CFG.get('glide', 'no') == 'yes'
 if GLIDE:
     RUNTIME_DIRS += [os.path.join(RUNTIME_CORE, 'glide'), os.path.join(RUNTIME_DIRS[1], 'glide')]
+# runtime/win32/windirect/ is SciTech WinDirect (WDIR32.DLL, which SciTech MGL loads
+# itself), for a game that says windirect=yes in game.cfg
+WINDIRECT = WINAPI and CFG.get('windirect', 'no') == 'yes'
+if WINDIRECT:
+    RUNTIME_DIRS.append(os.path.join(RUNTIME_DIRS[1], 'windirect'))
 # OpenGL in the SDK: runtime/core/gl/ (glad, a context on an SDL window,
 # shaders, frame buffer objects, the scaled present), plus the gl/ directory
 # of the platform (the winapi Direct3D backend, which also shows DirectDraw's
@@ -264,6 +269,8 @@ if WINAPI:
     SDK_LLASM_DIRS.append(os.path.join(RUNTIME_DIRS[1], 'winapi', 'llasm'))
 if GLIDE:
     SDK_LLASM_DIRS.append(os.path.join(RUNTIME_CORE, 'glide', 'llasm'))
+if WINDIRECT:
+    SDK_LLASM_DIRS.append(os.path.join(RUNTIME_DIRS[1], 'windirect', 'llasm'))
 SDK_LLASM_DIRS = [path for path in SDK_LLASM_DIRS if os.path.isdir(path)]
 LLASM_INC_DIRS = [LLASM_SRC_DIR] + SDK_LLASM_DIRS + [LLASM_SUPPORT]
 
@@ -852,6 +859,8 @@ if want('obj'):
         env.Append(CPPDEFINES=['GAME_WINAPI'])
     if GLIDE:
         env.Append(CPPDEFINES=['GAME_GLIDE'])
+    if WINDIRECT:
+        env.Append(CPPDEFINES=['GAME_WINDIRECT'])
     if DLL_MODULES:
         # the DLLs the runtime loads by name (WinApi-process.c): dll_modules.h has X(name) per module
         dll_header_dir = os.path.join(obj_device, 'include')

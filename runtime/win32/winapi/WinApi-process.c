@@ -50,6 +50,9 @@
 #ifdef GAME_GLIDE
 #include "Glide2x.h"
 #endif
+#ifdef GAME_WINDIRECT
+#include "WinDirect.h"
+#endif
 
 #include <stdint.h>
 #include <stdio.h>
@@ -364,6 +367,12 @@ uint32_t CCALL GetProcAddress_c(uint32_t a0, uint32_t a1)
 #ifdef GAME_GLIDE
     {
         uint32_t found = Glide2x_ProcLookup(name);
+        if (found != 0) return found;
+    }
+#endif
+#ifdef GAME_WINDIRECT
+    {
+        uint32_t found = WinDirect_ProcLookup(name);
         if (found != 0) return found;
     }
 #endif
