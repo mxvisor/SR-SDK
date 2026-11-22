@@ -139,8 +139,18 @@ uint32_t CCALL grSstStatus_c(void);
 uint32_t CCALL grTexLodBiasValue_c(uint32_t tmu, uint32_t bias);
 uint32_t CCALL grTexMipMapMode_c(uint32_t tmu, uint32_t mode, uint32_t lodBlend);
 
-/* the item "3D resolution" of the port's panel (GAME_GLIDE_3D_RESOLUTION_ITEM) */
+/* the item "3D resolution" of the port's panel (GAME_GLIDE_3D_RESOLUTION_ITEM), and
+ * "Widescreen (restart)" (GAME_GLIDE_WIDESCREEN) */
 void Glide_OsdItems(void);
+
+/* a game's widescreen mod (GAME_GLIDE_WIDESCREEN, on with Display_Widescreen): the width of a screen at the height
+ * of a mode mode pixels wide (4:3) for the aspect of Display_3D_Resolution (mode for 4:3
+ * or none, or the mod off), and the screen made that wide (the mode's width for 0) */
+uint32_t Glide_WideWidth(uint32_t mode);
+void Glide_SetWidth(uint32_t width);
+/* a lock of the frame buffer gives the guest its rows from pixel x on (0: the whole row), for
+ * the 2D of a picture narrower than the screen, in its middle */
+void Glide_SetLfbOrigin(uint32_t x);
 
 #ifdef __cplusplus
 }

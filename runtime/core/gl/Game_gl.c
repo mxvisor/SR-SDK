@@ -653,7 +653,7 @@ static GLuint super_xbr_picture(GLuint tex, int width, int height)
 
 static void present_texture(SDL_Window *window, GLuint tex,
                             int width, int height, int aspect_w, int aspect_h,
-                            int origin_upper_left, int linear_filter, int shader)
+                            int origin_upper_left, int linear_filter, int shader, int exact)
 {
     static const float pos[8] = { -1.0f, -1.0f,  1.0f, -1.0f,  -1.0f, 1.0f,  1.0f, 1.0f };
     static GLuint progs[GAME_GL_SHADERS];
@@ -723,7 +723,8 @@ static void present_texture(SDL_Window *window, GLuint tex,
 
     SDL_GL_GetDrawableSize(window, &ww, &wh);
     if (ww < 1 || wh < 1) return;
-    Game_UiPictureRect(ww, wh, aspect_w, aspect_h, &picture);
+    if (exact) Game_UiAspectRect(ww, wh, aspect_w, aspect_h, &picture);
+    else Game_UiPictureRect(ww, wh, aspect_w, aspect_h, &picture);
     vx = picture.x;
     vy = picture.y;
     vw = picture.w;
@@ -776,7 +777,7 @@ void Game_GlPresentTexture(SDL_Window *window, GLuint tex,
                            int width, int height, int origin_upper_left,
                            int linear_filter)
 {
-    present_texture(window, tex, width, height, width, height, origin_upper_left, linear_filter, 0);
+    present_texture(window, tex, width, height, width, height, origin_upper_left, linear_filter, 0, 1);
 }
 
 void Game_GlPresentFiltered(SDL_Window *window, GLuint tex,
@@ -784,7 +785,7 @@ void Game_GlPresentFiltered(SDL_Window *window, GLuint tex,
                             int linear_filter, int shader)
 {
     filter_used = 1;
-    present_texture(window, tex, width, height, width, height, origin_upper_left, linear_filter, shader);
+    present_texture(window, tex, width, height, width, height, origin_upper_left, linear_filter, shader, 0);
 }
 
 void Game_GlPresentAspect(SDL_Window *window, GLuint tex, int width, int height,
@@ -792,7 +793,7 @@ void Game_GlPresentAspect(SDL_Window *window, GLuint tex, int width, int height,
                           int linear_filter, int shader)
 {
     filter_used = 1;
-    present_texture(window, tex, width, height, aspect_w, aspect_h, origin_upper_left, linear_filter, shader);
+    present_texture(window, tex, width, height, aspect_w, aspect_h, origin_upper_left, linear_filter, shader, 0);
 }
 
 /* Display_Antialiasing of the config file: the samples per pixel of a 3D scene on

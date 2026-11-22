@@ -106,6 +106,11 @@ void Game_UiPictureRect(int window_w, int window_h, int width, int height, SDL_R
     width = 4;
     height = 3;
 #endif
+    Game_UiAspectRect(window_w, window_h, width, height, rect);
+}
+
+void Game_UiAspectRect(int window_w, int window_h, int width, int height, SDL_Rect *rect)
+{
     if (width < 1 || height < 1)
     {
         width = window_w;

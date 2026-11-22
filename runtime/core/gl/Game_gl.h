@@ -85,8 +85,8 @@ int Game_GlFboCreate(GLuint *fbo, GLuint *tex, int width, int height,
                      int with_depth, GLuint *depth);
 void Game_GlFboDelete(GLuint *fbo, GLuint *tex, int with_depth, GLuint *depth);
 
-/* the image of a texture on the screen: scaled to the window with the aspect
- * of the image, letterboxed, then SDL_GL_SwapWindow. Row 0 of the image is
+/* the image of a texture on the screen: scaled to the window at the aspect
+ * width:height (on every build, the touch-gamepad ones too), letterboxed, then SDL_GL_SwapWindow. Row 0 of the image is
  * the top of the picture when origin_upper_left, the bottom otherwise. */
 void Game_GlPresentTexture(SDL_Window *window, GLuint tex,
                            int width, int height, int origin_upper_left,

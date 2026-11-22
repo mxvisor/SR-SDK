@@ -41,7 +41,16 @@
  * screen: a lock reads a copy scaled down to the screen, and of what the
  * guest wrote only the pixels it changed go back, so the 3D under its 2D
  * keeps the resolution (with GAME_GLIDE_3D_RESOLUTION_ITEM the port's panel
- * changes it, the buffers made again between two frames). Display_Antialiasing=2|4|8|16 (or <GAME>_ANTIALIASING)
+ * changes it, the buffers made again between two frames). A widescreen mod of a game
+ * (GAME_GLIDE_WIDESCREEN), on with Display_Widescreen=on (or <GAME>_WIDESCREEN; its item
+ * "Widescreen (restart)", from the next start): the item's list has the 16:9 sizes too, and
+ * a 16:9 Display_3D_Resolution makes
+ * Glide_WideWidth wider than the mode, the game draws a picture that wide and
+ * Glide_SetWidth makes the screen so: the colour buffers are as wide, the picture as
+ * much wider than 4:3; at the mode's width (its menus) the 3D is 4:3 of the size's height.
+ * Glide_SetLfbOrigin moves what a lock gives right (2D drawn for the mode's width in the
+ * middle of a wider screen).
+ * Display_Antialiasing=2|4|8|16 (or <GAME>_ANTIALIASING)
  * draws into multisampled buffers, resolved into the colour buffers before a
  * lock reads or a swap shows them.
  * grAADrawPoint and grAADrawLine add the edges of glide2x's antialiasing
@@ -77,6 +86,11 @@
 #ifndef GAME_GLIDE_3D_RESOLUTION_ITEM
 #define GAME_GLIDE_3D_RESOLUTION_ITEM 0
 #endif
+/* the game has a widescreen mod (Game_hooks.h), on with Display_Widescreen: the item's list
+ * has the 16:9 sizes, and Glide_WideWidth gives the game the width of its screen for them */
+#ifndef GAME_GLIDE_WIDESCREEN
+#define GAME_GLIDE_WIDESCREEN 0
+#endif
 
 #define eprintf(...) fprintf(stderr,__VA_ARGS__)
 
@@ -85,6 +99,7 @@
 
 /* of Game_vars.h */
 extern int Game_3DWidth, Game_3DHeight;
+extern uint32_t Game_Widescreen;
 
 #ifdef __cplusplus
 extern "C" {
@@ -339,6 +354,8 @@ static void gl_release(void)
 
 static int win_open = 0;
 static uint32_t scr_width, scr_height, scr_stride;
+static uint32_t mode_width;         /* the width of the mode; scr_width is more after Glide_SetWidth */
+static uint32_t lfb_origin;         /* Glide_SetLfbOrigin: the pixel of a row a lock gives the guest first */
 static uint32_t color_format, buffer_origin, num_color_buffers, num_aux_buffers;
 
 static uint16_t *color_mem[3];
@@ -913,11 +930,73 @@ static void resolution_3d(uint32_t *width, uint32_t *height)
     *height = h;
 }
 
-/* the item of the port's panel: off and the 4:3 sizes, the next one at a press
- * (from a size not in the list, the next bigger); grey, with its value, while
- * <GAME>_3D_RESOLUTION holds the size. The buffers change at the next grBufferSwap */
-static const uint16_t sizes_3d[][2] = { { 640, 480 }, { 960, 720 }, { 1280, 960 }, { 1600, 1200 }, { 1920, 1440 } };
-#define SIZES_3D (int)(sizeof(sizes_3d) / sizeof(sizes_3d[0]))
+/* the widescreen mod is on: Display_Widescreen (or <GAME>_WIDESCREEN) as it was at the
+ * start (its item changes the settings file, for the next one) */
+static int widescreen_started = -1;
+
+static int widescreen_on(void)
+{
+    if (!GAME_GLIDE_WIDESCREEN) return 0;
+    if (widescreen_started < 0)
+    {
+        const char *e = getenv(GAME_ENV("WIDESCREEN"));
+
+        widescreen_started = (e != NULL) ? (strcasecmp(e, "on") == 0 || strcmp(e, "1") == 0) : (Game_Widescreen != 0);
+    }
+    return widescreen_started;
+}
+
+/* the item of the port's panel: off and the sizes (with the widescreen mod on the 16:9
+ * ones too), the next one at a press (from a size not in the list, the next bigger);
+ * grey, with its value, while <GAME>_3D_RESOLUTION holds the size. The buffers change
+ * at the next grBufferSwap */
+static const uint16_t sizes_3d[][3] = {
+    { 640, 480, 0 }, { 854, 480, 1 }, { 960, 720, 0 }, { 1280, 720, 1 }, { 1280, 960, 0 },
+    { 1600, 1200, 0 }, { 1920, 1080, 1 }, { 1920, 1440, 0 }, { 2560, 1440, 1 }
+};
+#define SIZES_ALL (int)(sizeof(sizes_3d) / sizeof(sizes_3d[0]))
+/* the sizes of the list: the 4:3 ones, then (the widescreen mod on) all */
+static int sizes_list[SIZES_ALL], sizes_count;
+
+static void sizes_make(void)
+{
+    int i;
+
+    if (sizes_count != 0) return;
+    for (i = 0; i < SIZES_ALL; i++)
+    {
+        if (!sizes_3d[i][2] || widescreen_on()) sizes_list[sizes_count++] = i;
+    }
+}
+
+static void size_set(int index)
+{
+    if (index < 0)
+    {
+        Game_3DWidth = Game_3DHeight = 0;
+        return;
+    }
+    Game_3DHeight = sizes_3d[sizes_list[index]][1];
+    Game_3DWidth = sizes_3d[sizes_list[index]][0];
+}
+
+/* the index of the current size: -1 off, else that size, or the last one smaller
+ * (by the pixels) than one not in the list */
+static int size_index(void)
+{
+    int i, found = -1;
+
+    sizes_make();
+    if (Game_3DWidth <= 0 || Game_3DHeight <= 0) return -1;
+    for (i = 0; i < sizes_count; i++)
+    {
+        const uint16_t *z = sizes_3d[sizes_list[i]];
+
+        if (z[0] == Game_3DWidth && z[1] == Game_3DHeight) return i;
+        if ((int64_t)z[0] * z[1] < (int64_t)Game_3DWidth * Game_3DHeight) found = i;
+    }
+    return found;
+}
 
 static int resolution_item_active(void)
 {
@@ -926,42 +1005,17 @@ static int resolution_item_active(void)
 
 static void resolution_item_press(void)
 {
-    int i;
+    int i = size_index() + 1;
 
-    for (i = 0; i < SIZES_3D; i++)
-    {
-        if (sizes_3d[i][0] > Game_3DWidth) break;
-    }
-    if (Game_3DWidth <= 0 || Game_3DHeight <= 0) i = 0;
-    if (i < SIZES_3D)
-    {
-        Game_3DHeight = sizes_3d[i][1];
-        Game_3DWidth = sizes_3d[i][0];
-    }
-    else
-    {
-        Game_3DWidth = Game_3DHeight = 0;
-    }
+    size_set(i < sizes_count ? i : -1);
 }
 
 /* "off" (-1), then the sizes from the smallest */
 static void resolution_item_step(int dir)
 {
-    int i = -1;
+    int i = size_index() + dir;
 
-    if (Game_3DWidth > 0 && Game_3DHeight > 0)
-    {
-        for (i = SIZES_3D - 1; i > 0 && sizes_3d[i][0] > Game_3DWidth; i--) ;
-    }
-    i += dir;
-    if (i < -1 || i >= SIZES_3D) return;
-    if (i < 0)
-    {
-        Game_3DWidth = Game_3DHeight = 0;
-        return;
-    }
-    Game_3DHeight = sizes_3d[i][1];
-    Game_3DWidth = sizes_3d[i][0];
+    if (i >= -1 && i < sizes_count) size_set(i);
 }
 
 static const char *resolution_item_state(void)
@@ -978,35 +1032,53 @@ static const char *resolution_item_state(void)
 /* the list: off, then the sizes */
 static int resolution_item_count(void)
 {
-    return SIZES_3D + 1;
+    sizes_make();
+    return sizes_count + 1;
 }
 
 static const char *resolution_item_value(int index)
 {
     static char name[24];
 
+    sizes_make();
     if (index == 0) return "off";
-    snprintf(name, sizeof(name), "%dx%d", sizes_3d[index - 1][0], sizes_3d[index - 1][1]);
+    snprintf(name, sizeof(name), "%dx%d", sizes_3d[sizes_list[index - 1]][0], sizes_3d[sizes_list[index - 1]][1]);
     return name;
 }
 
 static void resolution_item_choose(int index)
 {
-    if (index == 0)
-    {
-        Game_3DWidth = Game_3DHeight = 0;
-        return;
-    }
-    Game_3DHeight = sizes_3d[index - 1][1];
-    Game_3DWidth = sizes_3d[index - 1][0];
+    sizes_make();
+    size_set(index - 1);
 }
 
 static const Game_OsdItem resolution_item = { "3D resolution", resolution_item_active, resolution_item_press, resolution_item_state, "Display_3D_Resolution", resolution_item_step,
                                               resolution_item_count, resolution_item_value, resolution_item_choose };
 
+/* the item "Widescreen (restart)": Display_Widescreen, from the next start; grey while
+ * <GAME>_WIDESCREEN holds it */
+static int widescreen_item_active(void)
+{
+    return getenv(GAME_ENV("WIDESCREEN")) == NULL;
+}
+
+static void widescreen_item_press(void)
+{
+    Game_Widescreen = !Game_Widescreen;
+}
+
+static const char *widescreen_item_state(void)
+{
+    return Game_Widescreen ? "on" : "off";
+}
+
+static const Game_OsdItem widescreen_item = { "Widescreen (restart)", widescreen_item_active, widescreen_item_press, widescreen_item_state, "Display_Widescreen", NULL,
+                                              NULL, NULL, NULL };
+
 void Glide_OsdItems(void)
 {
     if (GAME_GLIDE_3D_RESOLUTION_ITEM) Game_OsdAddItem(&resolution_item);
+    if (GAME_GLIDE_WIDESCREEN) Game_OsdAddItem(&widescreen_item);
 }
 
 static void set_scissor(void)
@@ -1108,6 +1180,12 @@ static void fb_target(uint32_t *width, uint32_t *height, int log)
     {
         *width = scr_width;
         *height = scr_height;
+    }
+    else
+    {
+        /* the height of the size, 4:3 at the mode's width (a 16:9 size for a wider screen
+         * of a widescreen mod; what the menus of 4:3 show at it) */
+        *width = (uint32_t)(((uint64_t)*height * 4 * scr_width + 3 * mode_width / 2) / (3 * mode_width));
     }
     if (*width > gl_max_size || *height > gl_max_size)
     {
@@ -1939,7 +2017,7 @@ static void present_front(void)
     }
     /* by the nearest pixel; the 3D of Display_3D_Resolution, bigger than the
      * mode, smoothed down to the window */
-    Game_GlPresentTexture(gl_window, fbo_tex[pi], 4, 3,
+    Game_GlPresentTexture(gl_window, fbo_tex[pi], (int)(4 * scr_width), (int)(3 * mode_width),
                           (buffer_origin == GR_ORIGIN_UPPER_LEFT), (fb_width != scr_width) || (fb_height != scr_height));
 }
 
@@ -2060,6 +2138,8 @@ uint32_t CCALL grSstWinOpen_c(uint32_t hWnd, uint32_t resolution, uint32_t refre
     if (win_open) grSstWinClose_c();
 
     scr_width = resolutions[resolution][0];
+    mode_width = scr_width;
+    lfb_origin = 0;
     scr_height = resolutions[resolution][1];
     scr_stride = (scr_width > LFB_STRIDE) ? scr_width : LFB_STRIDE;
     color_format = color_fmt;
@@ -2142,6 +2222,57 @@ uint32_t CCALL grSstWinClose_c(void)
     x86_free(lfb_scratch);
     lfb_scratch = NULL;
     return 0;
+}
+
+/* the screen width x (the mode's height) from now on, width from the mode's up to the
+ * stride of the LFB, 0 for the mode's: for a game that then draws a wider picture (its
+ * widescreen mod), between two of its frames.  What the buffers held is scaled into the
+ * new ones; the clip window is the whole screen. */
+uint32_t Glide_WideWidth(uint32_t mode)
+{
+    uint32_t w, h, width;
+
+    if (!widescreen_on()) return mode;
+    resolution_3d(&w, &h);
+    if (w == 0 || h == 0 || (uint64_t)w * 3 <= (uint64_t)h * 4) return mode;
+    width = (uint32_t)((uint64_t)mode * w * 3 / ((uint64_t)h * 4));
+    width = (width + 1) & ~1u;
+    return (width > LFB_STRIDE) ? LFB_STRIDE : width;
+}
+
+void Glide_SetWidth(uint32_t width)
+{
+    uint32_t *wider, fb_w, fb_h, i;
+
+    if (!win_open) return;
+    if (width < mode_width || width > LFB_STRIDE) width = mode_width;
+    if (width == scr_width) return;
+    wider = (uint32_t *)malloc(width * scr_height * 4);
+    if (wider == NULL) return;
+    gl_acquire();
+    gl_flush();
+    DEBUG("Glide_SetWidth: %u\n", width);
+    /* what the guest wrote, at the old width */
+    for (i = 0; gl_ok && i < num_color_buffers; i++)
+    {
+        if (shadow_dirty[i]) shadow_to_gl((int)i);
+    }
+    free(xfer);
+    xfer = wider;
+    scr_width = width;
+    if (gl_ok)
+    {
+        fb_target(&fb_w, &fb_h, 1);
+        buffers_resize(fb_w, fb_h);
+    }
+    st.clip_minx = st.clip_miny = 0;
+    st.clip_maxx = (int32_t)scr_width;
+    st.clip_maxy = (int32_t)scr_height;
+}
+
+void Glide_SetLfbOrigin(uint32_t x)
+{
+    lfb_origin = (x < scr_width) ? x : 0;
 }
 
 uint32_t CCALL grSstIdle_c(void)
@@ -2416,7 +2547,7 @@ uint32_t CCALL grLfbLock_c(uint32_t type, uint32_t buf, uint32_t writeMode, uint
     if (!write || writeMode == GR_LFBWRITEMODE_565 || writeMode == GR_LFBWRITEMODE_ANY
         || writeMode == GR_LFBWRITEMODE_ZA16 || buf == GR_BUFFER_AUXBUFFER)
     {
-        li->lfbPtr = GAME_PTR_TO_GUEST32(mem);
+        li->lfbPtr = GAME_PTR_TO_GUEST32(mem) + lfb_origin * 2;
         li->strideInBytes = scr_stride * 2;
         li->writeMode = GR_LFBWRITEMODE_565;
     }
@@ -2432,7 +2563,7 @@ uint32_t CCALL grLfbLock_c(uint32_t type, uint32_t buf, uint32_t writeMode, uint
         lfb_scratch_buffer = buf;
         lfb_scratch_write = 1;
         lfb_convert(1, mem);
-        li->lfbPtr = GAME_PTR_TO_GUEST32(lfb_scratch);
+        li->lfbPtr = GAME_PTR_TO_GUEST32(lfb_scratch) + lfb_origin * (lfb_scratch_bpp / 8);
         li->strideInBytes = scr_stride * (lfb_scratch_bpp / 8);
         li->writeMode = writeMode;
     }
