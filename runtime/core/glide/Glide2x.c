@@ -740,6 +740,62 @@ static int ms_dirty[3];             /* the multisampled image is newer than fbo[
 static GLint u_psize, u_inv_size, u_tex, u_texscale, u_cc, u_asrc, u_usetex, u_ccolor, u_chroma, u_chroma_on;
 static GLint u_cc_raw, u_cc_fn, u_cc_fac, u_cc_loc, u_cc_oth, u_cc_inv, u_ac_raw, u_ac_fn, u_ac_fac, u_ac_loc, u_ac_oth, u_ac_inv;
 static GLint u_atest, u_atest_ref, u_fog, u_fogcolor, u_fogtab, u_lodbias, u_clampuv;
+
+/* The values gl_flush last gave the uniforms of prog_draw, by location: a flush that changes only the
+ * texture (a program that draws a face a texture, thousands a frame) sets only what differs.  Anything
+ * else that sets them (draw_picture) or a new program forgets them (uni_forget). */
+#define UNI_SLOTS 128
+static float uni_value[UNI_SLOTS][4];
+static unsigned char uni_known[UNI_SLOTS];
+
+static void uni_forget(void)
+{
+    memset(uni_known, 0, sizeof(uni_known));
+}
+
+static int uni_same(GLint loc, int n, const float *v)
+{
+    if (loc < 0) return 1;
+    if (loc >= UNI_SLOTS) return 0;
+    if (uni_known[loc] && memcmp(uni_value[loc], v, (size_t)n * sizeof(float)) == 0) return 1;
+    memcpy(uni_value[loc], v, (size_t)n * sizeof(float));
+    uni_known[loc] = 1;
+    return 0;
+}
+
+static void uni_1i(GLint loc, int x)
+{
+    float v[1];
+
+    memcpy(v, &x, sizeof(float));
+    if (!uni_same(loc, 1, v)) glUniform1i(loc, x);
+}
+
+static void uni_1f(GLint loc, float x)
+{
+    if (!uni_same(loc, 1, &x)) glUniform1f(loc, x);
+}
+
+static void uni_2f(GLint loc, float x, float y)
+{
+    const float v[2] = { x, y };
+
+    if (!uni_same(loc, 2, v)) glUniform2f(loc, x, y);
+}
+
+static void uni_3f(GLint loc, float x, float y, float z)
+{
+    const float v[3] = { x, y, z };
+
+    if (!uni_same(loc, 3, v)) glUniform3f(loc, x, y, z);
+}
+
+static void uni_4f(GLint loc, float x, float y, float z, float w)
+{
+    const float v[4] = { x, y, z, w };
+
+    if (!uni_same(loc, 4, v)) glUniform4f(loc, x, y, z, w);
+}
 static GLint a_box = -1;
 /* the 565 shadow of a colour buffer is what the guest sees; the GL buffer is what is drawn */
 static int shadow_valid[3];
@@ -1287,6 +1343,7 @@ static int gl_start(uint32_t nbuf)
     DEBUG("Glide: OpenGL %s, %s\n", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
 
     prog_draw = Game_GlProgram(draw_vs, draw_fs, "a_pos", "a_col", "a_stq", "Glide");
+    uni_forget();
     if (prog_draw == 0) goto fail;
     u_inv_size = glGetUniformLocation(prog_draw, "inv_size");
     u_psize = glGetUniformLocation(prog_draw, "u_psize");
@@ -1479,47 +1536,47 @@ static void gl_flush(void)
     }
 
     glUseProgram(prog_draw);
-    glUniform2f(u_inv_size, 2.0f / (float)scr_width, 2.0f / (float)scr_height);
-    glUniform1f(u_psize, sx);
+    uni_2f(u_inv_size, 2.0f / (float)scr_width, 2.0f / (float)scr_height);
+    uni_1f(u_psize, sx);
     if (batch_mode == GL_LINES) glLineWidth(sx);
-    glUniform1i(u_cc, (int)cc);
-    glUniform1i(u_asrc, (int)st.alpha_source);
-    glUniform1i(u_cc_raw, (int)st.cc_raw);
-    glUniform1i(u_cc_fn, (int)st.cc_function);
-    glUniform1i(u_cc_fac, (int)st.cc_factor);
-    glUniform1i(u_cc_loc, (int)st.cc_local);
-    glUniform1i(u_cc_oth, (int)st.cc_other);
-    glUniform1i(u_cc_inv, (int)st.cc_invert);
-    glUniform1i(u_ac_raw, (int)st.ac_raw);
-    glUniform1i(u_ac_fn, (int)st.ac_function);
-    glUniform1i(u_ac_fac, (int)st.ac_factor);
-    glUniform1i(u_ac_loc, (int)st.ac_local);
-    glUniform1i(u_ac_oth, (int)st.ac_other);
-    glUniform1i(u_ac_inv, (int)st.ac_invert);
-    glUniform1i(u_atest, (int)st.alpha_test_function);
-    glUniform1i(u_fog, GAME_GLIDE_FOG_HIDDEN ? 0 : (int)st.fog_mode);
+    uni_1i(u_cc, (int)cc);
+    uni_1i(u_asrc, (int)st.alpha_source);
+    uni_1i(u_cc_raw, (int)st.cc_raw);
+    uni_1i(u_cc_fn, (int)st.cc_function);
+    uni_1i(u_cc_fac, (int)st.cc_factor);
+    uni_1i(u_cc_loc, (int)st.cc_local);
+    uni_1i(u_cc_oth, (int)st.cc_other);
+    uni_1i(u_cc_inv, (int)st.cc_invert);
+    uni_1i(u_ac_raw, (int)st.ac_raw);
+    uni_1i(u_ac_fn, (int)st.ac_function);
+    uni_1i(u_ac_fac, (int)st.ac_factor);
+    uni_1i(u_ac_loc, (int)st.ac_local);
+    uni_1i(u_ac_oth, (int)st.ac_other);
+    uni_1i(u_ac_inv, (int)st.ac_invert);
+    uni_1i(u_atest, (int)st.alpha_test_function);
+    uni_1i(u_fog, GAME_GLIDE_FOG_HIDDEN ? 0 : (int)st.fog_mode);
     if (st.fog_mode != 0)
     {
         uint32_t fc = color_to_argb(st.fog_color);
-        glUniform3f(u_fogcolor, ((fc >> 16) & 0xff) / 255.0f, ((fc >> 8) & 0xff) / 255.0f, (fc & 0xff) / 255.0f);
+        uni_3f(u_fogcolor, ((fc >> 16) & 0xff) / 255.0f, ((fc >> 8) & 0xff) / 255.0f, (fc & 0xff) / 255.0f);
         glUniform1fv(u_fogtab, 64, fog_table);
     }
-    glUniform1f(u_atest_ref, (float)st.alpha_test_reference);
+    uni_1f(u_atest_ref, (float)st.alpha_test_reference);
     ccolor = color_to_argb(st.constant_color);
-    glUniform4f(u_ccolor, ((ccolor >> 16) & 0xff) / 255.0f, ((ccolor >> 8) & 0xff) / 255.0f, (ccolor & 0xff) / 255.0f, (ccolor >> 24) / 255.0f);
+    uni_4f(u_ccolor, ((ccolor >> 16) & 0xff) / 255.0f, ((ccolor >> 8) & 0xff) / 255.0f, (ccolor & 0xff) / 255.0f, (ccolor >> 24) / 255.0f);
     if (st.chromakey_mode == GR_CHROMAKEY_ENABLE)
     {
         uint32_t k = color_to_argb(st.chromakey_value);
-        glUniform3f(u_chroma, ((k >> 16) & 0xff) / 255.0f, ((k >> 8) & 0xff) / 255.0f, (k & 0xff) / 255.0f);
-        glUniform1i(u_chroma_on, 1);
+        uni_3f(u_chroma, ((k >> 16) & 0xff) / 255.0f, ((k >> 8) & 0xff) / 255.0f, (k & 0xff) / 255.0f);
+        uni_1i(u_chroma_on, 1);
     }
     else
     {
-        glUniform1i(u_chroma_on, 0);
+        uni_1i(u_chroma_on, 0);
     }
     if (!use_texture)
     {
-        glUniform1i(u_usetex, 0);
+        uni_1i(u_usetex, 0);
     }
     else if (tex != NULL)
     {
@@ -1534,16 +1591,16 @@ static void gl_flush(void)
             tex->gl_min = min_filter_gl(tex);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, tex->gl_min);
         }
-        glUniform1f(u_lodbias, st.tex_raw ? st.lod_bias : tex->lod_bias);
-        glUniform1i(u_tex, 0);
-        glUniform2f(u_texscale, scale / (float)tex->width, scale / (float)tex->height);
-        glUniform1i(u_usetex, 1);
+        uni_1f(u_lodbias, st.tex_raw ? st.lod_bias : tex->lod_bias);
+        uni_1i(u_tex, 0);
+        uni_2f(u_texscale, scale / (float)tex->width, scale / (float)tex->height);
+        uni_1i(u_usetex, 1);
     }
     else
     {
-        glUniform1i(u_usetex, (st.tex_combine == GR_TEXTURECOMBINE_ZERO) ? 2 : 0);
+        uni_1i(u_usetex, (st.tex_combine == GR_TEXTURECOMBINE_ZERO) ? 2 : 0);
     }
-    glUniform1i(u_clampuv, ms_samples != 0 && batch_mode == GL_TRIANGLES);
+    uni_1i(u_clampuv, ms_samples != 0 && batch_mode == GL_TRIANGLES);
 
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
@@ -1837,6 +1894,7 @@ static void put_texture(GLuint target, GLuint tex, int blend)
     glUniform2f(u_texscale, 1.0f / (float)scr_width, 1.0f / (float)scr_height);
     glUniform1i(u_usetex, 1);
     glUniform1i(u_clampuv, 0);
+    uni_forget();
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);
@@ -3010,12 +3068,15 @@ uint32_t CCALL guTexDownloadMipMap_c(uint32_t mmid, void *src, void *nccTable)
     struct glide_texture *t;
 
     (void)nccTable;
-    gl_flush();
     DEBUG("guTexDownloadMipMap: %u\n", mmid);
     if (mmid >= num_textures || src == NULL) return 0;
     t = &textures[mmid];
     if (!t->used) return 0;
 
+    /* the same picture again (a program whose texture slots are fewer than its pictures loads one
+     * back into the slot it was in): nothing to decode or upload, and the batch goes on */
+    if (t->downloaded && memcmp(t->raw, src, t->data_size) == 0) return 0;
+    gl_flush();
     memcpy(t->raw, src, t->data_size);
     decode_texture(t);
     t->downloaded = 1;
@@ -3024,6 +3085,8 @@ uint32_t CCALL guTexDownloadMipMap_c(uint32_t mmid, void *src, void *nccTable)
 
 uint32_t CCALL guTexSource_c(uint32_t mmid)
 {
+    /* the texture that is already the source: the batch goes on (a download into it flushes) */
+    if (!st.tex_raw && st.texture == mmid) return 0;
     gl_flush();
     DEBUG("guTexSource: %u\n", mmid);
     st.tex_raw = 0;
