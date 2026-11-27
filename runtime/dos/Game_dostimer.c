@@ -66,9 +66,54 @@ static void pit_irq(void)
     if (Thread_Exit) Game_StopMain();
 }
 
+/* The calls come at every backward jump: millions a second in a game's tight
+ * loops (a city of many blocks drawn), and the work below takes the queues'
+ * locks and asks SDL for the mouse and the window each time.  So it is done
+ * only once CHECK_US microseconds have gone since the last time, the clock
+ * being read at every CHECK_CALLS-th call (on Linux and Android clock_gettime
+ * of the vDSO, the read of a counter).  An interrupt, a key or a present comes
+ * at most CHECK_US plus CHECK_CALLS passes of the game's loop later, whatever
+ * the loop: no count adapted to the loops, which a slow loop after a tight one
+ * would have kept far too long.  (GTA's city from above: 3.7 million calls a
+ * second, the game's thread 4 times less busy.) */
+#define CHECK_US 50u
+#define CHECK_CALLS 8u
+
+#if defined(__linux__) || defined(__ANDROID__)
+#include <time.h>
+static inline uint64_t check_clock(void)   /* in nanoseconds */
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+#define CHECK_STEP() ((uint64_t)CHECK_US * 1000u)
+#else
+static inline uint64_t check_clock(void)   /* in the performance counter's ticks */
+{
+    return SDL_GetPerformanceCounter();
+}
+#define CHECK_STEP() (SDL_GetPerformanceFrequency() * CHECK_US / 1000000u)
+#endif
+
+static int check_due(void)
+{
+    static uint32_t calls;
+    static uint64_t next;
+    uint64_t now;
+
+    if (++calls < CHECK_CALLS) return 0;
+    calls = 0;
+    now = check_clock();
+    if (now < next) return 0;
+    next = now + CHECK_STEP();
+    return 1;
+}
+
 extern "C" void SR_CheckTimer(void)
 {
     if (Thread_Exit) Game_StopMain();
+    if (!check_due()) return;
 
     Game_DosKbdDrain();
 
