@@ -68,7 +68,7 @@ with the same filter). Every window of a picture comes from `Game_WindowCreate` 
 `Game_thread.h`): it opens at the picture's own size at its aspect (320x240 for mode 13h, a Win32
 game's display mode), the player makes it bigger and the picture stays at its aspect inside, with
 black bars; a new mode resizes a window the player did not; `Display_Fullscreen=off|on` (the item
-Fullscreen of the panel) puts it on the whole screen; `Display_FPS=off|on` (the item FPS) shows the frames per second in the upper right corner. `Game_state.c` the variables
+Fullscreen of the panel) puts it on the whole screen; `Display_FPS=off|on` (the item FPS) shows the frames per second in the upper right corner: the frames shown (held to the screen's refresh by its vsync), then, where the game asks for its frames (`Game_RequestFlip`), the rate it asks for them at. `Game_state.c` the variables
 of `Game_vars.h` and `Game_CleanState`, `Game_log.c` the log file of a Windows program without
 a console and the report of a crash. A game with its own window has its own `game/display/pc.c`.
 

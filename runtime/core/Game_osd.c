@@ -113,6 +113,10 @@ static int frame_width, frame_height;
 static char frame_output[64];
 static Uint32 fps_start;
 static int fps_frames, fps_tenths;
+/* the frames asked for (Game_OsdFrameRequested), their count at fps_start and
+ * their rate: 0 where a game shows its frames itself with no request */
+static SDL_atomic_t requested;
+static int requested_start, requested_tenths;
 /* the frames per second in the upper right corner (the item FPS, Display_FPS) */
 static volatile int fps_shown;
 
@@ -672,6 +676,11 @@ void Game_OsdMessage(const char *text)
     SDL_AtomicUnlock(&message_lock);
 }
 
+void Game_OsdFrameRequested(void)
+{
+    SDL_AtomicAdd(&requested, 1);
+}
+
 void Game_OsdFrame(int width, int height, const char *output)
 {
     Uint32 now = SDL_GetTicks();
@@ -684,14 +693,20 @@ void Game_OsdFrame(int width, int height, const char *output)
         snprintf(frame_output, sizeof(frame_output), "%s", output);
         if (osd_shown) osd_stamp++;
     }
-    if (fps_frames == 0) fps_start = now;
+    if (fps_frames == 0)
+    {
+        fps_start = now;
+        requested_start = SDL_AtomicGet(&requested);
+    }
     fps_frames++;
     if (now - fps_start >= 1000)
     {
         int tenths = (int)((fps_frames - 1) * 10000.0 / (now - fps_start) + 0.5);
+        int asked = (int)((SDL_AtomicGet(&requested) - requested_start) * 10000.0 / (now - fps_start) + 0.5);
 
-        if (tenths != fps_tenths && fps_shown) osd_stamp++;
+        if ((tenths != fps_tenths || asked != requested_tenths) && fps_shown) osd_stamp++;
         fps_tenths = tenths;
+        requested_tenths = asked;
         fps_frames = 0;
     }
 }
@@ -936,7 +951,12 @@ void Game_OsdDraw(SDL_Renderer *renderer, int width, int height)
         char fps[32];
         int fps_w;
 
-        snprintf(fps, sizeof(fps), "FPS %d.%d", fps_tenths / 10, fps_tenths % 10);
+        /* the frames shown, then the frames the game asked for (its own rate,
+         * which a screen of a lower refresh does not show in full) */
+        if (requested_tenths > 0)
+            snprintf(fps, sizeof(fps), "FPS %d.%d / %d.%d", fps_tenths / 10, fps_tenths % 10, requested_tenths / 10, requested_tenths % 10);
+        else
+            snprintf(fps, sizeof(fps), "FPS %d.%d", fps_tenths / 10, fps_tenths % 10);
         fps_w = Game_UiTextWidth(fps, text_h) + 2 * pad;
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 176);
         Game_UiFillRect(renderer, width - pad - fps_w, pad, fps_w, text_h + 2 * pad);

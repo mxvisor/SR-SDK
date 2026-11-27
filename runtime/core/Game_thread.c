@@ -32,6 +32,7 @@
 #include "Game_memory.h"
 #include "Game_thread.h"
 #include "Game_gyro.h"
+#include "Game_osd.h"
 #include "Game_hooks.h"
 #include "input.h"
 #include "main.h"
@@ -169,6 +170,7 @@ static SDL_atomic_t flip_active;
 
 void Game_RequestFlip(void)
 {
+    Game_OsdFrameRequested();
     if ((Game_FlipSem != NULL) && SDL_AtomicCAS(&flip_active, 0, 1)) SDL_SemPost(Game_FlipSem);
 }
 

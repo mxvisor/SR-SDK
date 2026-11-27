@@ -98,6 +98,10 @@ int Game_OsdKeyHidden(SDL_Scancode scancode);
 /* the presenters, once per frame: the game's picture and how it is shown
  * ("SDL", "OpenGL") */
 void Game_OsdFrame(int width, int height, const char *output);
+/* a frame the game (or its runtime) asks to show, from any thread: the item
+ * FPS shows their rate next to the frames shown, which the screen's vsync
+ * holds to its own refresh */
+void Game_OsdFrameRequested(void);
 /* a message for a moment in the corner of the window */
 void Game_OsdMessage(const char *text);
 
