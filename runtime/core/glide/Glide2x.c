@@ -2370,6 +2370,8 @@ uint32_t CCALL grBufferSwap_c(uint32_t swap_interval)
     }
     if (swap_interval > 0) Glide_HostRetraceFlip();
     Game_CountFrame();
+    /* a frame the game asked for: the item FPS shows their rate after "/" */
+    Game_OsdFrameRequested();
 
     if (num_color_buffers > 1)
     {
