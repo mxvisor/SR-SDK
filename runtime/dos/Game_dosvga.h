@@ -50,6 +50,15 @@ void Game_DosVgaSetMode(uint8_t mode, int clear);
 /* INT 10h AX=1000h/1007h: a palette register of the attribute controller */
 void Game_DosVgaSetAttribute(uint8_t index, uint8_t value);
 uint8_t Game_DosVgaAttribute(uint8_t index);
+/* INT 10h AX=1002h: the 16 palette registers of the attribute controller, from
+ * a table of 16 bytes */
+void Game_DosVgaSetAttributes(const uint8_t *values);
+/* INT 10h AX=1010h: one DAC register, 6-bit red, green and blue */
+void Game_DosVgaSetDacEntry(uint8_t index, uint8_t red, uint8_t green, uint8_t blue);
+/* INT 10h AX=1012h: count DAC registers from first, 6-bit RGB triples */
+void Game_DosVgaSetDacBlock(uint8_t first, unsigned int count, const uint8_t *values);
+/* INT 10h AX=1017h: reads count DAC registers from first, 6-bit RGB triples */
+void Game_DosVgaGetDacBlock(uint8_t first, unsigned int count, uint8_t *values);
 /* INT 10h AH=4Fh, the VESA BIOS: 1 if served (AX = 004Fh, or 014Fh for a
  * function or mode it lacks).  buffer: the DOS address of ES:DI (a real-mode
  * call through DPMI 0300h) or the flat EDI, the block 4F00h and 4F01h fill. */

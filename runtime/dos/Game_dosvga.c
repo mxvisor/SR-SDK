@@ -440,6 +440,41 @@ uint8_t Game_DosVgaAttribute(uint8_t index)
     return index < 16 ? attribute[index] : 0;
 }
 
+void Game_DosVgaSetAttributes(const uint8_t *values)
+{
+    if (values == NULL) return;
+    for (unsigned int index = 0; index < 16; index++) attribute[index] = values[index];
+}
+
+void Game_DosVgaSetDacEntry(uint8_t index, uint8_t red, uint8_t green, uint8_t blue)
+{
+    dac[index][0] = red & 0x3f;
+    dac[index][1] = green & 0x3f;
+    dac[index][2] = blue & 0x3f;
+    Set_Palette_Value(index, dac_level_to_8bit(dac[index][0]),
+                      dac_level_to_8bit(dac[index][1]), dac_level_to_8bit(dac[index][2]));
+}
+
+void Game_DosVgaSetDacBlock(uint8_t first, unsigned int count, const uint8_t *values)
+{
+    if (values == NULL) return;
+    for (unsigned int entry = 0; entry < count; entry++)
+        Game_DosVgaSetDacEntry((uint8_t)(first + entry), values[3 * entry],
+                               values[3 * entry + 1], values[3 * entry + 2]);
+}
+
+void Game_DosVgaGetDacBlock(uint8_t first, unsigned int count, uint8_t *values)
+{
+    if (values == NULL) return;
+    for (unsigned int entry = 0; entry < count; entry++) {
+        const uint8_t *colour = dac[(uint8_t)(first + entry)];
+
+        values[3 * entry] = colour[0];
+        values[3 * entry + 1] = colour[1];
+        values[3 * entry + 2] = colour[2];
+    }
+}
+
 static void put16(uint8_t *block, unsigned int offset, uint16_t value) { memcpy(block + offset, &value, 2); }
 static void put32(uint8_t *block, unsigned int offset, uint32_t value) { memcpy(block + offset, &value, 4); }
 
@@ -623,6 +658,13 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
 }
 
 /* the sequencer (3C4h/3C5h) and the graphics controller (3CEh/3CFh) */
+static int trace_vga(void)
+{
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv(GAME_ENV("TRACE_VGA")) != NULL;
+    return enabled;
+}
+
 static void register_out(uint16_t port, uint8_t value)
 {
     static int warned;
@@ -635,9 +677,12 @@ static void register_out(uint16_t port, uint8_t value)
             reading = 0;
             if (planar) window_select();
         } else if (seq_index == 4) set_memory_mode(value);
+        if (trace_vga() && (seq_index == 2 || seq_index == 4))
+            fprintf(stderr, "VGA seq[%u]=%02x\n", seq_index, value);
         break;
     case 0x3ce: gc_index = value; break;
     case 0x3cf:
+        if (trace_vga() && gc_index <= 8) fprintf(stderr, "VGA gc[%u]=%02x\n", gc_index, value);
         if (gc_index < sizeof(gc)) gc[gc_index] = value;
         if (gc_index == 4) {
             reading = 1;

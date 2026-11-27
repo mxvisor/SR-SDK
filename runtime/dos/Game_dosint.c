@@ -127,6 +127,11 @@ void Game_DosVectors(uint32_t *copy, int restore)
  * buffer at ES:DI is at the DOS address ES * 16 + DI */
 static int realmode_es = -1;
 
+void Game_DosIntSetRealModeEs(int segment)
+{
+    realmode_es = segment;
+}
+
 static int trace_int(void)
 {
     static int enabled = -1;
@@ -758,9 +763,16 @@ static int dpmi_call(Game_DosRegs *regs)
     return 1;
 }
 
-void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
+/* The guest buffer of an INT 10h table at ES:DX (a real-mode interrupt) or
+ * DX (a flat one). */
+static uint8_t *int10_buffer(uint32_t offset)
 {
-    /* the window was closed: the next timer check leaves the guest code */
+    const uint32_t address = realmode_es >= 0 ? ((uint32_t)realmode_es << 4) + (offset & 0xffffu) : offset;
+    return (uint8_t *)Game_DosGuestPointer(address);
+}
+
+void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
+{    /* the window was closed: the next timer check leaves the guest code */
     if (Thread_Exit) {
         Game_DosSetCarry(regs, 1);
         return;
@@ -797,16 +809,55 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
             regs->ebx &= 0xffff00ffu;
             Game_DosSetCarry(regs, 0);
             return;
+        case 0x08:      /* read the character and its attribute at the cursor */
+            regs->eax = (regs->eax & 0xffff0000u) | 0x0720u;
+            Game_DosSetCarry(regs, 0);
+            return;
         case 0x10:
             /* AL = 00h-03h, 07h, the attribute controller (a palette register,
              * the border, all of them, blinking; reading a register): its 16
              * palette registers map the colours of mode 12h into the DAC
-             * (Game_dosvga.c); the table of AL = 02h is at ES, which the
-             * translated code drops.  The DAC functions (AL = 10h on) are not
-             * here. */
-            if (Game_DosAL(regs) == 0x00) Game_DosVgaSetAttribute((uint8_t)regs->ebx, (uint8_t)(regs->ebx >> 8));
-            else if (Game_DosAL(regs) == 0x07) regs->ebx = (regs->ebx & 0xffff00ffu) | ((uint32_t)Game_DosVgaAttribute((uint8_t)regs->ebx) << 8);
-            else if (Game_DosAL(regs) > 0x03) break;
+             * (Game_dosvga.c).  AL = 10h on, the DAC itself: a register
+             * (10h), a block (12h, from ES:DX), reading a block (17h, into
+             * ES:DX); the tables are at ES:DX of a real-mode interrupt. */
+            switch (Game_DosAL(regs)) {
+            case 0x00:
+                Game_DosVgaSetAttribute((uint8_t)regs->ebx, (uint8_t)(regs->ebx >> 8));
+                break;
+            case 0x01:      /* the border: none */
+            case 0x03:      /* the intensity/blinking bit */
+                break;
+            case 0x02: {
+                const uint8_t *values = int10_buffer(regs->edx);
+                if (values == NULL) { Game_DosSetCarry(regs, 1); return; }
+                Game_DosVgaSetAttributes(values);
+                break;
+            }
+            case 0x07:
+                regs->ebx = (regs->ebx & 0xffff00ffu) | ((uint32_t)Game_DosVgaAttribute((uint8_t)regs->ebx) << 8);
+                break;
+            case 0x10:
+                Game_DosVgaSetDacEntry((uint8_t)regs->ebx, (uint8_t)(regs->edx >> 8),
+                                       (uint8_t)(regs->ecx >> 8), (uint8_t)regs->ecx);
+                break;
+            case 0x12: {
+                const uint8_t *values = int10_buffer(regs->edx);
+                if (values == NULL) { Game_DosSetCarry(regs, 1); return; }
+                Game_DosVgaSetDacBlock((uint8_t)regs->ebx, Game_DosCX(regs), values);
+                break;
+            }
+            case 0x13:      /* the DAC's page: the one 256-colour page */
+                break;
+            case 0x17: {
+                uint8_t *values = int10_buffer(regs->edx);
+                if (values == NULL) { Game_DosSetCarry(regs, 1); return; }
+                Game_DosVgaGetDacBlock((uint8_t)regs->ebx, Game_DosCX(regs), values);
+                break;
+            }
+            default:
+                Game_DosSetCarry(regs, 1);
+                return;
+            }
             Game_DosSetCarry(regs, 0);
             return;
 #ifdef GAME_DOS_VESA
@@ -834,11 +885,21 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
         case 0x12:
             /* alternate select: BL = 36h turns the refresh off (AL = 1) or on
              * (AL = 0), a faster VRAM while a game draws; the picture goes on
-             * being presented.  AL = 12h: supported. */
-            if ((uint8_t)regs->ebx != 0x36) break;
-            Game_DosSetAL(regs, 0x12);
-            Game_DosSetCarry(regs, 0);
-            return;
+             * being presented.  BL = 10h: the EGA's memory and features,
+             * BH = 00h colour, BL = 03h 256 KB, CX = 0009h. */
+            if ((uint8_t)regs->ebx == 0x36) {
+                Game_DosSetAL(regs, 0x12);
+                Game_DosSetCarry(regs, 0);
+                return;
+            }
+            if ((uint8_t)regs->ebx == 0x10) {
+                regs->ebx = (regs->ebx & 0xffff0000u) | 0x0003u;
+                Game_DosSetCX(regs, 0x0009);
+                Game_DosSetAL(regs, 0x12);
+                Game_DosSetCarry(regs, 0);
+                return;
+            }
+            break;
 #ifdef GAME_DOS_DISPLAY_COMBINATION
         case 0x1a:
             /* the display combination, AL = 00h reads it: AL = 1Ah (supported),

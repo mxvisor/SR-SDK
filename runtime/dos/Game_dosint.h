@@ -73,6 +73,10 @@ int Game_DosCallGuestFar(uint32_t target, const Game_DosRegs *regs);
 /* The host pointer of a guest address, NULL for 0. */
 void *Game_DosGuestPointer(uint32_t address);
 
+/* The ES of a real-mode interrupt while it runs (Game_dos16.c), -1 otherwise:
+ * a table at ES:DX is at the DOS address ES * 16 + DX. */
+void Game_DosIntSetRealModeEs(int segment);
+
 /* One software interrupt: the game's GAME_DOS_INTERRUPT(number, regs) from
  * Game_hooks.h (nonzero: it served the call), then the shared
  * services; an interrupt nobody serves is reported and returns CF set.  A

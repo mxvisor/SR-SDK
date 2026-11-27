@@ -688,7 +688,12 @@ static void interrupt16(_cpu *cpu, uint8_t number)
     default:
         break;
     }
-    if (!done) Game_DosDispatch(number, &regs);
+    if (!done) {
+        /* INT 10h AX=1002h/1012h/1017h take their table at ES:DX */
+        Game_DosIntSetRealModeEs(es);
+        Game_DosDispatch(number, &regs);
+        Game_DosIntSetRealModeEs(-1);
+    }
 
     if (trace16()) fprintf(stderr, "real16:   -> ax=%04x bx=%04x cx=%04x dx=%04x es=%04x cf=%u\n",
                            Game_DosAX(&regs), Game_DosBX(&regs), Game_DosCX(&regs), Game_DosDX(&regs), es, regs.eflags & FLAG_CF);
