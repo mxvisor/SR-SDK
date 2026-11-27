@@ -33,6 +33,7 @@
 #include "display.h"
 #include "Game_dosvga.h"
 #include "Game_thread.h"
+#include "Game_osd.h"
 #include "Game_dosmem.h"
 #include "Game_dosrt.h"
 #include "Game_hooks.h"
@@ -55,28 +56,65 @@ static uint32_t dac_level_to_8bit(uint8_t level)
     return ((uint32_t)level * 255u + 31u) / 63u;
 }
 
-/* Input Status #1 bit 3 for mode 13h: a 70.086 Hz frame of 449 lines at 800
- * dots of 25.175 MHz, with the vertical sync pulse on lines 412-414 (CRTC
- * 10h/11h = 9Ch/8Eh), timed as dosbox-staging times it.  A game whose frame is
- * locked to the retrace runs at this rate; loops that wait for the retrace to
- * start, and then to end, both finish. */
+/* The VGA's frame, timed as dosbox-staging times it: lines of 800 dots of
+ * 25.175 MHz (31.469 kHz in every standard mode), the total and the vertical
+ * sync pulse from the CRTC (06h, 07h, 10h, 11h).  Mode 13h and the text modes
+ * have 449 lines, the sync on 412-414 (70.086 Hz); the modes of 480 lines (11h,
+ * 12h, the VESA ones, and mode X of 240 lines doubled) 525, the sync on 490-492
+ * (59.94 Hz).  A game whose frame is locked to the retrace runs at this rate;
+ * loops that wait for the retrace to start, and then to end, both finish. */
+static uint32_t lines_total = 449, sync_first = 412, sync_last = 414;
+static uint64_t frame_ticks;
+/* where the timing was last set: the counter at line 0 of a frame, the number of
+ * its retrace (the numbers go on across a change of the timing; 1 is the first) */
+static uint64_t epoch, epoch_index = 1;
+
 static uint64_t retrace_frame(void)
 {
-    static uint64_t frame;
-    if (frame == 0) frame = SDL_GetPerformanceFrequency() * (449u * 800u) / 25175000u;
-    return frame;
+    if (frame_ticks == 0) {
+        frame_ticks = SDL_GetPerformanceFrequency() * (lines_total * 800u) / 25175000u;
+        Game_OsdRefresh((int)(25175000000ull / 800u / lines_total));
+    }
+    return frame_ticks;
 }
 
 /* The number of the retrace a time is in or after: it changes at the start of
- * each, the frame's line 412. */
+ * each, the frame's line sync_first. */
 static uint64_t retrace_index(uint64_t now)
 {
-    const uint64_t frame = retrace_frame();
-    return (now - frame * 412u / 449u) / frame;
+    const uint64_t frame = retrace_frame(), first = frame * sync_first / lines_total;
+    if (now < epoch + first) return epoch_index - 1;
+    return epoch_index + (now - epoch - first) / frame;
 }
+
+/* the retrace's timing, the sequencer (3C4h/3C5h) and the graphics controller (3CEh/3CFh) */
+static int trace_vga(void)
+{
+    static int enabled = -1;
+    if (enabled < 0) enabled = getenv(GAME_ENV("TRACE_VGA")) != NULL;
+    return enabled;
+}
+
+/* A new timing: its frame begins now, after the retrace now is in or after */
+static void retrace_lines(uint32_t total, uint32_t first, uint32_t last)
+{
+    uint64_t now, index;
+    if (total == lines_total && first == sync_first && last == sync_last) return;
+    now = SDL_GetPerformanceCounter();
+    index = retrace_index(now);
+    lines_total = total;
+    sync_first = first;
+    sync_last = last;
+    frame_ticks = 0;
+    epoch = now;
+    epoch_index = index + 1;
+    if (trace_vga()) fprintf(stderr, "VGA retrace: %u lines, the sync on %u-%u, %.3f Hz\n", total, first, last, 25175000.0 / 800.0 / total);
+}
+
 /* shown: the retrace the frame was presented at; own: 1 + the retrace a game
- * presented a frame of its own after (Game_DosRequestPresent: its frame hook,
- * a page flip through the CRTC's start address, a new mode), 0 if none */
+ * presented a picture of its own after (Game_DosRequestPresent: its frame hook,
+ * a page flip through the CRTC's start address; Game_DosRequestRefresh: a new
+ * mode), 0 if none */
 static uint64_t shown = UINT64_MAX;
 static volatile uint64_t own;
 
@@ -88,20 +126,21 @@ void Game_DosVgaOwnFrame(void)
 /* The VGA sends its picture out at every retrace, whatever the game does: the
  * frame is presented once a retrace, unless the game presented one of its own
  * since the start of the retrace before (a game that shows its frames itself
- * gets them shown once each, a game that skips retraces gets its frame again) */
+ * gets them shown once each, a game that skips retraces gets its frame again).
+ * Such a picture is not a frame the game asked for (Game_RequestRefresh). */
 static void present_at(uint64_t index)
 {
     if (index == shown) return;
     shown = index;
     if (own >= index) return;
-    Game_RequestFlip();
+    Game_RequestRefresh();
 }
 
 static uint8_t input_status1(void)
 {
     const uint64_t frame = retrace_frame();
-    const uint64_t now = SDL_GetPerformanceCounter(), position = now % frame;
-    if (position >= frame * 412u / 449u && position < frame * 414u / 449u) {
+    const uint64_t now = SDL_GetPerformanceCounter(), position = (now - epoch) % frame;
+    if (position >= frame * sync_first / lines_total && position < frame * sync_last / lines_total) {
         /* a game that waits for the retrace has finished the frame before
          * (it shows the next one at the retrace) */
         present_at(retrace_index(now));
@@ -117,22 +156,33 @@ void Game_DosVgaRetraceTick(void)
     present_at(retrace_index(SDL_GetPerformanceCounter()));
 }
 
-/* Waits for the start of the next retrace and presents the frame there.  A
- * game whose frame loop draws and copies with no wait of its own ran at the
- * speed of the CPU; its instruction_replacements.sci calls this before the copy
- * of a frame, so the loop runs at the retrace rate, as a loop waiting on port
- * 3DAh does. */
+/* Waits for the start of the next retrace and presents the frame there, as a
+ * frame of the game's.  A game whose frame loop draws and copies with no wait
+ * of its own ran at the speed of the CPU; its instruction_replacements.sci
+ * calls this before the copy of a frame, so the loop runs at the retrace rate,
+ * as a loop waiting on port 3DAh does. */
 uint32_t Game_DosVgaWaitRetrace(void)
 {
     const uint64_t frame = retrace_frame(), hz = SDL_GetPerformanceFrequency();
     uint64_t now = SDL_GetPerformanceCounter();
-    uint64_t start = now - now % frame + frame * 412u / 449u;
+    uint64_t start = now - (now - epoch) % frame + frame * sync_first / lines_total;
     if (start <= now) start += frame;
     while ((now = SDL_GetPerformanceCounter()) < start) {
         const uint64_t ms = (start - now) * 1000u / hz;
         if (ms > 1) SDL_Delay((uint32_t)(ms - 1));
     }
-    input_status1();
+    shown = retrace_index(now);
+    Game_DosRequestPresent();
+    return 0;
+}
+
+/* A frame of the game is whole in the VGA's memory: counted as a frame the game
+ * asked for (the FPS's second number); the VGA shows it at its next retrace, as
+ * it shows the memory at every one (a game that draws faster than the retrace
+ * has frames the screen never shows, as it had them on the VGA) */
+uint32_t Game_DosGameFrame(void)
+{
+    Game_OsdFrameRequested();
     return 0;
 }
 
@@ -205,6 +255,23 @@ static const struct { uint16_t mode, width, height; } vbe_modes[] = {
 };
 static uint8_t *vbe_frame;
 static int vbe_mode = -1;               /* the index of the mode set in vbe_modes, -1: none */
+
+/* The timing of the retrace for the mode set and the CRTC (retrace_lines) */
+static void retrace_update(void)
+{
+    if (vbe_mode >= 0 || bios_mode == 0x11 || bios_mode == 0x12) {
+        if (vbe_mode >= 0 && vbe_modes[vbe_mode].height <= 400) retrace_lines(449, 412, 414);
+        else retrace_lines(525, 490, 492);
+    } else if (bios_mode == 0x13) {
+        /* mode 13h as the game programs its CRTC (mode X of 240 lines) */
+        const uint32_t total = (crtc[0x06] | (crtc[0x07] & 0x01u) << 8 | (crtc[0x07] & 0x20u) << 4) + 2u;
+        const uint32_t first = crtc[0x10] | (crtc[0x07] & 0x04u) << 6 | (crtc[0x07] & 0x80u) << 2;
+        uint32_t last = (first & ~0x0fu) | (crtc[0x11] & 0x0fu);
+        if (last <= first) last += 0x10;
+        if (total >= 262 && total <= 1024 && last < total) retrace_lines(total, first, last);
+        else retrace_lines(449, 412, 414);
+    } else retrace_lines(449, 412, 414);
+}
 static uint32_t vbe_bank;               /* the bank in the window */
 static uint32_t vbe_pitch;              /* bytes from a line to the next */
 static uint32_t vbe_start;              /* the frame's byte at the top left of the picture */
@@ -402,6 +469,7 @@ void Game_DosVgaSetMode(uint8_t mode, int clear)
         vbe_mode = -1;
         if (clear) memset(Game_FrameBuffer, 0, DOS_VGA_SIZE);
         if (planes_lock != NULL) SDL_UnlockMutex(planes_lock);
+        retrace_update();
         return;
     }
     install_flip();
@@ -421,6 +489,7 @@ void Game_DosVgaSetMode(uint8_t mode, int clear)
     planar = PLANAR_16;
     SDL_UnlockMutex(planes_lock);
     window_select();
+    retrace_update();
 }
 
 /* Chain 4 cleared in mode 13h: its picture goes into the planes as the VGA
@@ -637,6 +706,7 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
             memset(Game_FrameBuffer, 0, DOS_VGA_SIZE);
         }
         vbe_mode = index;
+        retrace_update();
         vbe_bank = 0;
         vbe_pitch = vbe_modes[index].width;
         vbe_start = 0;
@@ -644,9 +714,10 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
         if (Game_DosBX(regs) & 0x4000u) {
             /* a linear frame buffer (VBE 2.0) is not there */
             vbe_mode = -1;
+            retrace_update();
             break;
         }
-        Game_DosRequestPresent();
+        Game_DosRequestRefresh();
         Game_DosSetAX(regs, 0x004f);
         return 1;
     case 0x03:
@@ -716,14 +787,6 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
     return 1;
 }
 
-/* the sequencer (3C4h/3C5h) and the graphics controller (3CEh/3CFh) */
-static int trace_vga(void)
-{
-    static int enabled = -1;
-    if (enabled < 0) enabled = getenv(GAME_ENV("TRACE_VGA")) != NULL;
-    return enabled;
-}
-
 static void register_out(uint16_t port, uint8_t value)
 {
     static int warned;
@@ -767,6 +830,7 @@ static void register_out(uint16_t port, uint8_t value)
         if (crtc_index < sizeof(crtc)) {
             crtc[crtc_index] = value;
             if (planar == PLANAR_256 && (crtc_index == 0x0c || crtc_index == 0x0d)) Game_DosRequestPresent();
+            if (crtc_index == 0x06 || crtc_index == 0x07 || crtc_index == 0x10 || crtc_index == 0x11) retrace_update();
         }
         break;
     }

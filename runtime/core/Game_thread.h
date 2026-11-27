@@ -32,6 +32,9 @@ int Game_TimerThread(void *data);
 int Game_FlipThread(void *data);
 /* any thread: one frame to the flip thread (Game_FlipThread), unless it has one already */
 void Game_RequestFlip(void);
+/* any thread: the same, for a picture the game did not ask for as a frame (the
+ * VGA's at every retrace, Game_dosvga.c): the FPS's frames asked for leave it out */
+void Game_RequestRefresh(void);
 /* Stage 58: the host's main thread (Game_Event_Loop) is the one that pumps SDL's events,
  * and it makes and changes the windows: a window of Windows gets its messages only on the
  * thread that made it, and on X11 and Wayland a window call waits for the server's answer,

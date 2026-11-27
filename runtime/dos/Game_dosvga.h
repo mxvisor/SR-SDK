@@ -67,10 +67,15 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer);
  * vbe_modes): 1 and *width, *height, or 0 if it is not known; text modes count
  * eight pixels a column and a row. */
 int Game_DosVgaModeSize(uint16_t mode, int *width, int *height);
-/* Waits for the start of the next retrace (70 Hz in mode 13h) and presents
- * the frame: a game's instruction_replacements.sci calls it before the copy of
- * a frame in a loop that has no wait of its own; returns 0. */
+/* Waits for the start of the next retrace (70 Hz in mode 13h, 60 Hz in the
+ * modes of 480 lines) and presents the frame as one of the game's own
+ * (Game_DosRequestPresent): a game's instruction_replacements.sci calls it
+ * before the copy of a frame in a loop that has no wait of its own; returns 0. */
 uint32_t Game_DosVgaWaitRetrace(void);
+/* A frame of the game is whole in the VGA's memory (a game's
+ * instruction_replacements.sci, where its copy of a frame ends): counted as a
+ * frame the game asked for, shown at the next retrace; returns 0. */
+uint32_t Game_DosGameFrame(void);
 /* SR_CheckTimer, after the interrupts: presents the frame at the start of a
  * retrace, as the VGA sends it out at each, unless the game presented one of
  * its own since the start of the retrace before */

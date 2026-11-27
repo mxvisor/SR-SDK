@@ -170,6 +170,12 @@ void Game_DosRequestPresent(void)
     Game_RequestFlip();
 }
 
+void Game_DosRequestRefresh(void)
+{
+    Game_DosVgaOwnFrame();
+    Game_RequestRefresh();
+}
+
 /* The shadows of the privileged registers and the descriptor table that the
  * translated `mov cr0`, `lsl`, `smsw` and `sidt` load and store
  * (instruction_replacements.sci, llasm/dos.llinc).  The IDT is a fake one,

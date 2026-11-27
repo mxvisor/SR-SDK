@@ -73,3 +73,6 @@ func Game_DosVgaCopy destination, source, count
 ; instruction_replacements.sci calls it before the copy of a frame in a loop
 ; that has no wait of its own.
 func Game_DosVgaWaitRetrace
+; A frame of the game is whole (Game_dosvga.c): the game's
+; instruction_replacements.sci calls it where its copy of a frame ends.
+func Game_DosGameFrame

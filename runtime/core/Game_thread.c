@@ -168,10 +168,15 @@ int Game_TimerThread(void *data)
  * in between are left out, as a frame the screen would not show anyway */
 static SDL_atomic_t flip_active;
 
+void Game_RequestRefresh(void)
+{
+    if ((Game_FlipSem != NULL) && SDL_AtomicCAS(&flip_active, 0, 1)) SDL_SemPost(Game_FlipSem);
+}
+
 void Game_RequestFlip(void)
 {
     Game_OsdFrameRequested();
-    if ((Game_FlipSem != NULL) && SDL_AtomicCAS(&flip_active, 0, 1)) SDL_SemPost(Game_FlipSem);
+    Game_RequestRefresh();
 }
 
 /* The thread of the frames: the game's frame through the palette into 32-bit

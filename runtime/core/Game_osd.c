@@ -111,12 +111,18 @@ static struct {
 /* the presenter's thread */
 static int frame_width, frame_height;
 static char frame_output[64];
+/* Game_OsdRefresh, and its value the panel shows */
+static SDL_atomic_t refresh;
+static int frame_refresh;
 static Uint32 fps_start;
 static int fps_frames, fps_tenths;
 /* the frames asked for (Game_OsdFrameRequested), their count at fps_start and
  * their rate: 0 where a game shows its frames itself with no request */
 static SDL_atomic_t requested;
 static int requested_start, requested_tenths;
+/* 1 once the game has asked for a frame: its rate is shown from then on, 0 too
+ * (a game that draws a frame only when the picture changes) */
+static int requested_seen;
 /* the frames per second in the upper right corner (the item FPS, Display_FPS) */
 static volatile int fps_shown;
 
@@ -681,15 +687,22 @@ void Game_OsdFrameRequested(void)
     SDL_AtomicAdd(&requested, 1);
 }
 
+void Game_OsdRefresh(int millihertz)
+{
+    SDL_AtomicSet(&refresh, millihertz);
+}
+
 void Game_OsdFrame(int width, int height, const char *output)
 {
     Uint32 now = SDL_GetTicks();
+    const int millihertz = SDL_AtomicGet(&refresh);
 
     if (output == NULL) output = "?";
-    if (width != frame_width || height != frame_height || strcmp(output, frame_output) != 0)
+    if (width != frame_width || height != frame_height || millihertz != frame_refresh || strcmp(output, frame_output) != 0)
     {
         frame_width = width;
         frame_height = height;
+        frame_refresh = millihertz;
         snprintf(frame_output, sizeof(frame_output), "%s", output);
         if (osd_shown) osd_stamp++;
     }
@@ -707,6 +720,7 @@ void Game_OsdFrame(int width, int height, const char *output)
         if ((tenths != fps_tenths || asked != requested_tenths) && fps_shown) osd_stamp++;
         fps_tenths = tenths;
         requested_tenths = asked;
+        if (asked > 0) requested_seen = 1;
         fps_frames = 0;
     }
 }
@@ -844,7 +858,10 @@ void Game_OsdDraw(SDL_Renderer *renderer, int width, int height)
         snprintf(info_text[info++], sizeof(info_text[0]), "Game ver: %s", GAME_VERSION);
         if (frame_width > 0)
         {
-            snprintf(info_text[info++], sizeof(info_text[0]), "Picture %dx%d, %s", frame_width, frame_height, frame_output);
+            if (frame_refresh > 0)
+                snprintf(info_text[info++], sizeof(info_text[0]), "Picture %dx%d %.2f Hz, %s", frame_width, frame_height,
+                         frame_refresh / 1000.0, frame_output);
+            else snprintf(info_text[info++], sizeof(info_text[0]), "Picture %dx%d, %s", frame_width, frame_height, frame_output);
             snprintf(info_text[info++], sizeof(info_text[0]), "Window %dx%d (x%.2f)", width, height,
                      (width * frame_height < height * frame_width) ? (double)width / frame_width : (double)height / frame_height);
         }
@@ -953,7 +970,7 @@ void Game_OsdDraw(SDL_Renderer *renderer, int width, int height)
 
         /* the frames shown, then the frames the game asked for (its own rate,
          * which a screen of a lower refresh does not show in full) */
-        if (requested_tenths > 0)
+        if (requested_seen)
             snprintf(fps, sizeof(fps), "FPS %d.%d / %d.%d", fps_tenths / 10, fps_tenths % 10, requested_tenths / 10, requested_tenths % 10);
         else
             snprintf(fps, sizeof(fps), "FPS %d.%d", fps_tenths / 10, fps_tenths % 10);

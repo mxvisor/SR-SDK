@@ -102,6 +102,10 @@ void Game_OsdFrame(int width, int height, const char *output);
  * FPS shows their rate next to the frames shown, which the screen's vsync
  * holds to its own refresh */
 void Game_OsdFrameRequested(void);
+/* the refresh of the emulated display, from any thread, in thousandths of a
+ * hertz (the VGA's retrace of the mode set: 70086, 59940); the panel shows it
+ * next to the picture's size.  0: none (the default) */
+void Game_OsdRefresh(int millihertz);
 /* a message for a moment in the corner of the window */
 void Game_OsdMessage(const char *text);
 

@@ -800,7 +800,7 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
             video_mode = Game_DosAL(regs) & 0x7f;
             Game_DosVgaSetMode(video_mode, (Game_DosAL(regs) & 0x80) == 0);
             new_video_mode(video_mode);
-            Game_DosRequestPresent();
+            Game_DosRequestRefresh();
             Game_DosSetCarry(regs, 0);
             return;
         case 0x0f:
@@ -869,7 +869,7 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
                 video_mode = (uint8_t)regs->ebx & 0x7f;
                 Game_DosVgaSetMode(video_mode, (Game_DosBX(regs) & 0x8000u) == 0);
                 new_video_mode(video_mode);
-                Game_DosRequestPresent();
+                Game_DosRequestRefresh();
                 Game_DosSetAX(regs, 0x004f);
                 return;
             }

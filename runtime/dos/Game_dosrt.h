@@ -60,6 +60,9 @@ void Game_DosRuntimeDeinit(void);
  * frame hook, a page flip, a new mode; Game_RequestFlip): the present of the
  * next retrace is left out (Game_dosvga.c) */
 void Game_DosRequestPresent(void);
+/* The same for a picture that is not a frame of the game (a new mode): shown
+ * now, not counted in the FPS's frames asked for */
+void Game_DosRequestRefresh(void);
 
 #ifdef __cplusplus
 }
