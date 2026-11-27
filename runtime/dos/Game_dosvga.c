@@ -59,10 +59,17 @@ static uint32_t dac_level_to_8bit(uint8_t level)
  * 10h/11h = 9Ch/8Eh), timed as dosbox-staging times it.  A game whose frame is
  * locked to the retrace runs at this rate; loops that wait for the retrace to
  * start, and then to end, both finish. */
+static uint64_t retrace_frame(void)
+{
+    static uint64_t frame;
+    if (frame == 0) frame = SDL_GetPerformanceFrequency() * (449u * 800u) / 25175000u;
+    return frame;
+}
+
 static uint8_t input_status1(void)
 {
-    static uint64_t frame, shown = UINT64_MAX;
-    if (frame == 0) frame = SDL_GetPerformanceFrequency() * (449u * 800u) / 25175000u;
+    static uint64_t shown = UINT64_MAX;
+    const uint64_t frame = retrace_frame();
     const uint64_t now = SDL_GetPerformanceCounter(), position = now % frame;
     if (position >= frame * 412u / 449u && position < frame * 414u / 449u) {
         /* A game that waits for the retrace has finished the frame before
@@ -75,6 +82,25 @@ static uint8_t input_status1(void)
         return 0x08;
     }
     return 0x00;
+}
+
+/* Waits for the start of the next retrace and presents the frame there.  A
+ * game whose frame loop draws and copies with no wait of its own ran at the
+ * speed of the CPU; its instruction_replacements.sci calls this before the copy
+ * of a frame, so the loop runs at the retrace rate, as a loop waiting on port
+ * 3DAh does. */
+uint32_t Game_DosVgaWaitRetrace(void)
+{
+    const uint64_t frame = retrace_frame(), hz = SDL_GetPerformanceFrequency();
+    uint64_t now = SDL_GetPerformanceCounter();
+    uint64_t start = now - now % frame + frame * 412u / 449u;
+    if (start <= now) start += frame;
+    while ((now = SDL_GetPerformanceCounter()) < start) {
+        const uint64_t ms = (start - now) * 1000u / hz;
+        if (ms > 1) SDL_Delay((uint32_t)(ms - 1));
+    }
+    input_status1();
+    return 0;
 }
 
 /* Mode 12h, 640x480 in 16 colours: four bit planes of 38400 bytes each at

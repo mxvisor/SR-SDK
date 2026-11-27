@@ -69,3 +69,7 @@ func Game_DsmiMcpPoll microseconds, vars, order
 ; The VGA's latch copy in mode 13h unchained (Game_dosvga.c): the game's
 ; instruction_replacements.sci calls it in place of a rep movsb in the window.
 func Game_DosVgaCopy destination, source, count
+; The start of the next retrace (Game_dosvga.c): the game's
+; instruction_replacements.sci calls it before the copy of a frame in a loop
+; that has no wait of its own.
+func Game_DosVgaWaitRetrace

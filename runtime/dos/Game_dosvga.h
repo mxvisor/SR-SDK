@@ -67,6 +67,10 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer);
  * vbe_modes): 1 and *width, *height, or 0 if it is not known; text modes count
  * eight pixels a column and a row. */
 int Game_DosVgaModeSize(uint16_t mode, int *width, int *height);
+/* Waits for the start of the next retrace (70 Hz in mode 13h) and presents
+ * the frame: a game's instruction_replacements.sci calls it before the copy of
+ * a frame in a loop that has no wait of its own; returns 0. */
+uint32_t Game_DosVgaWaitRetrace(void);
 /* rep movsb of count bytes from source to destination (DOS addresses): in mode
  * 13h unchained with a latch copy set up (write mode 1, or write mode 0 with a
  * Bit Mask of 0) and both in the VGA window, each plane of the Map Mask from
