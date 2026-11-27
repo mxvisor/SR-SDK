@@ -50,6 +50,9 @@
 #include "Game_dosmem.h"
 #define GAME_DOS_ENTRY
 #endif
+#ifdef GAME_DOS_REAL16
+#include "Game_dos16.h"
+#endif
 #ifndef GAME_ENTRY
 #ifdef GAME_DOS_ENTRY
 #define GAME_ENTRY c_start_
@@ -161,7 +164,15 @@ int CCALL Game_Main_Asm(int argc, char *argv[])
 
         eax = argc;
         edx = PTR2REG(argv);
-#ifdef GAME_ENTRY_IS_START
+#if defined(GAME_DOS_REAL16)
+        /* a real-mode program (Game_dos16.c): loaded at its segment, its SS:SP */
+        esp = Game_Dos16Start(cpu);
+        if (esp == 0)
+        {
+            x86_deinitialize_cpu();
+            return 1;
+        }
+#elif defined(GAME_ENTRY_IS_START)
         esp = Game_DosProgramInit(GAME_PROGRAM_MEMORY, GAME_PROGRAM_STACK, PTR2REG(&stack_start));
         if (esp == 0)
         {

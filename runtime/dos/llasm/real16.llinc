@@ -1,0 +1,39 @@
+;;
+;;  Copyright (C) 2026 mxvisor
+;;
+;;  Permission is hereby granted, free of charge, to any person obtaining a copy of
+;;  this software and associated documentation files (the "Software"), to deal in
+;;  the Software without restriction, including without limitation the rights to
+;;  use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+;;  of the Software, and to permit persons to whom the Software is furnished to do
+;;  so, subject to the following conditions:
+;;
+;;  The above copyright notice and this permission notice shall be included in all
+;;  copies or substantial portions of the Software.
+;;
+;;  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+;;  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+;;  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+;;  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+;;  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+;;  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+;;  SOFTWARE.
+
+; What the code of a real-mode program (SR's frontends/mz) calls: the runtime
+; of Game_dos16.c, for a game that says GAME_DOS_REAL16.  Its
+; game/llasm/extern.llinc includes this file after dos.llinc.
+
+; the bases (segment << 4) of CS, DS, ES and SS
+extern x86_cs
+extern x86_ds
+extern x86_es
+extern x86_ss
+
+; the procedure of the code at a linear address (a return, a far pointer)
+func x86_dispatch16 $, linear
+; a string instruction: SR_STRING16_* | size << 4 | rep << 8 | segment << 12
+funcv x86_string16 $, kind
+; daa, das, aaa, aas (kind 0-3)
+funcv x86_bcd16 $, kind
+; int n
+funcv x86_int16 $, number

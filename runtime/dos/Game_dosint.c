@@ -54,6 +54,9 @@
 #include "Game_dosjoy.h"
 #include "Game_dosreal.h"
 #include "Game_hooks.h"
+#ifdef GAME_DOS_REAL16
+#include "Game_dos16.h"
+#endif
 #include "Game_thread.h"
 #include "llasm_cpu.h"
 
@@ -206,6 +209,9 @@ uint32_t Game_DosGetVector(uint8_t vector)
 
 int Game_DosGuestInterruptsEnabled(void)
 {
+#ifdef GAME_DOS_REAL16
+    return X86_InterruptFlag != 0 && !Game_Dos16IsrRunning();
+#endif
     return X86_InterruptFlag != 0 && !isr_running;
 }
 
@@ -283,6 +289,10 @@ int Game_DosCallGuestIsr(uint32_t target)
 
 int Game_CallGuestInterrupt(uint8_t vector)
 {
+#ifdef GAME_DOS_REAL16
+    /* a real-mode program: its vector table in its memory (Game_dos16.c) */
+    return Game_Dos16CallInterrupt(vector);
+#endif
     return Game_DosCallGuestIsr(vectors[vector]);
 }
 
@@ -297,6 +307,9 @@ extern "C" void Game_DosNullIsrReached(void)
 
 int Game_DosHardwareInterrupt(uint8_t vector)
 {
+#ifdef GAME_DOS_REAL16
+    return Game_Dos16CallInterrupt(vector);
+#endif
     Game_DosRegs regs;
     int ran = 0;
 
@@ -316,6 +329,9 @@ int Game_DosHardwareInterrupt(uint8_t vector)
 
 int Game_DosTimerTick(void)
 {
+#ifdef GAME_DOS_REAL16
+    return Game_Dos16CallInterrupt(0x08);
+#endif
     /* The BIOS handler of INT 8 ends with INT 1Ch, the user timer tick.
      *
      * A program that has its own INT 8 handler (the DOS/4GW extender has
@@ -331,6 +347,9 @@ int Game_DosTimerTick(void)
 
 int Game_GuestIsrRunning(void)
 {
+#ifdef GAME_DOS_REAL16
+    return Game_Dos16IsrRunning();
+#endif
     return isr_running;
 }
 
