@@ -32,6 +32,7 @@
 #include "Game_vars.h"
 #include "display.h"
 #include "Game_dosvga.h"
+#include "Game_thread.h"
 #include "Game_dosmem.h"
 #include "Game_dosrt.h"
 #include "Game_hooks.h"
@@ -66,22 +67,54 @@ static uint64_t retrace_frame(void)
     return frame;
 }
 
+/* The number of the retrace a time is in or after: it changes at the start of
+ * each, the frame's line 412. */
+static uint64_t retrace_index(uint64_t now)
+{
+    const uint64_t frame = retrace_frame();
+    return (now - frame * 412u / 449u) / frame;
+}
+/* shown: the retrace the frame was presented at; own: 1 + the retrace a game
+ * presented a frame of its own after (Game_DosRequestPresent: its frame hook,
+ * a page flip through the CRTC's start address, a new mode), 0 if none */
+static uint64_t shown = UINT64_MAX;
+static volatile uint64_t own;
+
+void Game_DosVgaOwnFrame(void)
+{
+    own = retrace_index(SDL_GetPerformanceCounter()) + 1;
+}
+
+/* The VGA sends its picture out at every retrace, whatever the game does: the
+ * frame is presented once a retrace, unless the game presented one of its own
+ * since the start of the retrace before (a game that shows its frames itself
+ * gets them shown once each, a game that skips retraces gets its frame again) */
+static void present_at(uint64_t index)
+{
+    if (index == shown) return;
+    shown = index;
+    if (own >= index) return;
+    Game_RequestFlip();
+}
+
 static uint8_t input_status1(void)
 {
-    static uint64_t shown = UINT64_MAX;
     const uint64_t frame = retrace_frame();
     const uint64_t now = SDL_GetPerformanceCounter(), position = now % frame;
     if (position >= frame * 412u / 449u && position < frame * 414u / 449u) {
-        /* A game that waits for the retrace has finished the frame before
-         * (it shows the next one at the retrace): present it, once a
-         * retrace, not by the timer (SR_CheckTimer) */
-        if (now / frame != shown) {
-            shown = now / frame;
-            Game_DosRequestPresent();
-        }
+        /* a game that waits for the retrace has finished the frame before
+         * (it shows the next one at the retrace) */
+        present_at(retrace_index(now));
         return 0x08;
     }
     return 0x00;
+}
+
+/* SR_CheckTimer, after the interrupts: the present of the retrace for a game
+ * that neither waits for it nor shows its frames itself */
+void Game_DosVgaRetraceTick(void)
+{
+    present_at(retrace_index(SDL_GetPerformanceCounter()));
 }
 
 /* Waits for the start of the next retrace and presents the frame there.  A

@@ -66,7 +66,7 @@ published.
 <!-- ports -->
 | Game | Original | Engines and libraries | Builds | State |
 |---|---|---|---|---|
-| [Comix Zone](https://github.com/mxvisor/comix_zone-recomp) | Windows 95 | WinG; Miles Sound System (XMIDI music) | Linux, Windows, Android | plays |
+| [Comix Zone](https://github.com/mxvisor/comix_zone-recomp) | Windows 95 | WinG; Miles Sound System (XMIDI music) | Linux, Windows, Android | plays through to the end |
 | [Cyberia](https://github.com/mxvisor/cyberia-recomp) | DOS, DOS/4GW | Watcom C/C++32; VGA mode 13h; the game's own Sound Blaster driver | Linux, Windows, Android | plays |
 | [Ignition](https://github.com/mxvisor/ignition-recomp) | three programs: DOS; Windows, DirectDraw; Windows, Glide (3dfx) | DOS: Watcom C/C++32, VESA, a software renderer, Sound Blaster; Windows: Visual C++, DirectDraw, DirectSound, DirectInput; 3dfx: the same with Glide 2 | Linux, Windows, Android | all three play |
 | [Nightmare Creatures](https://github.com/mxvisor/nightmare_creatures-recomp) | Windows, Direct3D | Visual C++; Direct3D 2 (`DrawPrimitive`), DirectSound, DirectInput; the IJG JPEG library; MCI CD audio | Linux, Windows, Android | menus, levels, fighting; a full playthrough not checked |
@@ -79,6 +79,7 @@ published.
 | The Lion King | DOS, DOS/4G | Watcom C/C++32; VGA mode 13h; DSMI (Otto Chrons's sound library) | Linux, Windows, Android | plays: levels, sound (DSMI) |
 | Ecstatica II | two programs: DOS, DOS/4GW; Windows 95 (the official patch's) | DOS: Watcom C/C++32, VESA 640×480; Windows 95: Watcom, DirectDraw, DirectSound, Sound Images' music driver (`SIMD_W95.DLL`) | DOS: Linux, Windows, Android; Windows 95: Linux, Windows | work in progress: in both programs the intro with music and sound, the menu |
 | Grand Theft Auto | four programs: DOS, DOS/4G (256 colours; high colour; 3dfx); Windows 95 | DMA Design's engine; DOS: Watcom C/C++32, VESA, Miles Sound System, Glide 2 (the 3dfx program); Windows 95: Visual C++, SciTech MGL on DirectDraw, Miles Sound System 3.6, Smacker | 3dfx and 256 colours: Linux, Windows, Android; Windows 95: Linux, Windows, Android | work in progress: the 3dfx (the main one) and 256-colour programs play; the Windows 95 one being finished; the high-colour one not yet |
+| Alone in the Dark | DOS, real mode (16-bit) | Borland C++; VGA mode 13h; self-modifying code; CD audio (MSCDEX) | Linux, Windows | work in progress: the intro, the menu, the game plays; CD music, no sound effects yet |
 <!-- /ports -->
 
 ## A game repository

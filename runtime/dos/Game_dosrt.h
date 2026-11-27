@@ -56,10 +56,10 @@ extern "C" {
 int Game_DosRuntimeInit(uint32_t first_free);
 void Game_DosRuntimeDeinit(void);
 
-/* Any thread: asks the flip thread to show a frame (Game_RequestFlip). */
+/* Any thread: asks the flip thread to show a frame of the game's own (its
+ * frame hook, a page flip, a new mode; Game_RequestFlip): the present of the
+ * next retrace is left out (Game_dosvga.c) */
 void Game_DosRequestPresent(void);
-/* The milliseconds since the last Game_DosRequestPresent */
-uint32_t Game_DosSincePresent(void);
 
 #ifdef __cplusplus
 }

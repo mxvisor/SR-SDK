@@ -71,6 +71,12 @@ int Game_DosVgaModeSize(uint16_t mode, int *width, int *height);
  * the frame: a game's instruction_replacements.sci calls it before the copy of
  * a frame in a loop that has no wait of its own; returns 0. */
 uint32_t Game_DosVgaWaitRetrace(void);
+/* SR_CheckTimer, after the interrupts: presents the frame at the start of a
+ * retrace, as the VGA sends it out at each, unless the game presented one of
+ * its own since the start of the retrace before */
+void Game_DosVgaRetraceTick(void);
+/* Game_DosRequestPresent: the game presents a frame of its own */
+void Game_DosVgaOwnFrame(void);
 /* rep movsb of count bytes from source to destination (DOS addresses): in mode
  * 13h unchained with a latch copy set up (write mode 1, or write mode 0 with a
  * Bit Mask of 0) and both in the VGA window, each plane of the Map Mask from
