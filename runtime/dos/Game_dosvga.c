@@ -74,6 +74,8 @@ static uint64_t retrace_frame(void)
     if (frame_ticks == 0) {
         frame_ticks = SDL_GetPerformanceFrequency() * (lines_total * 800u) / 25175000u;
         Game_OsdRefresh((int)(25175000000ull / 800u / lines_total));
+        /* the frame cap's ticks are the starts of the retraces */
+        Game_FrameCapGrid(epoch + frame_ticks * sync_first / lines_total, frame_ticks);
     }
     return frame_ticks;
 }
@@ -179,9 +181,12 @@ uint32_t Game_DosVgaWaitRetrace(void)
 /* A frame of the game is whole in the VGA's memory: counted as a frame the game
  * asked for (the FPS's second number); the VGA shows it at its next retrace, as
  * it shows the memory at every one (a game that draws faster than the retrace
- * has frames the screen never shows, as it had them on the VGA) */
+ * has frames the screen never shows, as it had them on the VGA).  With the frame
+ * cap (Game_FrameCapWait) the game waits here for the start of the next
+ * retrace, so it draws no more frames than are shown. */
 uint32_t Game_DosGameFrame(void)
 {
+    Game_FrameCapWait();
     Game_OsdFrameRequested();
     return 0;
 }

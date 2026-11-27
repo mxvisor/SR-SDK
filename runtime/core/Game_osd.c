@@ -199,6 +199,20 @@ static const char *fps_item_state(void)
 
 static const Game_OsdItem fps_item = { "FPS", NULL, fps_item_press, fps_item_state, "Display_FPS", NULL, NULL, NULL, NULL };
 
+/* the frame cap of Game_thread.c (the item Frame cap, Display_Frame_Cap) */
+static void cap_item_press(void)
+{
+    Game_FrameCap = !Game_FrameCap;
+    osd_stamp++;
+}
+
+static const char *cap_item_state(void)
+{
+    return Game_FrameCap ? "on" : "off";
+}
+
+static const Game_OsdItem cap_item = { "Frame cap", NULL, cap_item_press, cap_item_state, "Display_Frame_Cap", NULL, NULL, NULL, NULL };
+
 void Game_OsdInit(void)
 {
 #if defined(__ANDROID__)
@@ -210,6 +224,7 @@ void Game_OsdInit(void)
 #endif
     Game_WindowOsdItems();
     Game_OsdAddItem(&fps_item);
+    Game_OsdAddItem(&cap_item);
 #if defined(GAME_WINAPI_ADDITIONAL_RESOLUTIONS) && GAME_WINAPI_ADDITIONAL_RESOLUTIONS
     Winapi_DirectDrawOsdItems();
 #endif
@@ -233,6 +248,13 @@ int Game_OsdConfigKey(const char *key, const char *value)
         if (strcasecmp(value, "on") == 0) fps_shown = 1;
         else if (strcasecmp(value, "off") == 0) fps_shown = 0;
         else fprintf(stderr, GAME_NAME ": unknown Display_FPS: %s\n", value);
+        return 1;
+    }
+    if (strcasecmp(key, "Display_Frame_Cap") == 0)
+    {
+        if (strcasecmp(value, "on") == 0) Game_FrameCap = 1;
+        else if (strcasecmp(value, "off") == 0) Game_FrameCap = 0;
+        else fprintf(stderr, GAME_NAME ": unknown Display_Frame_Cap: %s\n", value);
         return 1;
     }
     if (strcasecmp(key, "Display_OSD_Key") != 0) return 0;

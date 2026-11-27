@@ -179,6 +179,50 @@ void Game_RequestFlip(void)
     Game_RequestRefresh();
 }
 
+/* The frame cap (Display_Frame_Cap, off by default, a mod): a game that draws
+ * its frames with no wait of its own runs at the speed of the CPU, far faster
+ * than the screen shows them (hundreds of frames a second on a core held at
+ * full load).  With the cap a frame the game ends (Game_FrameCapWait, at an
+ * explicit mark of its frame: DOS's Game_DosGameFrame) waits for the next tick
+ * of a grid, the emulated display's retrace where the runtime sets it
+ * (Game_FrameCapGrid), else 60 Hz.  The grid's ticks are fixed, not a period
+ * after the last frame: a frame that takes longer runs on at once, and a game
+ * that already waits for the retrace is never held a frame more. */
+volatile int Game_FrameCap;
+static SDL_SpinLock cap_lock;
+static uint64_t cap_epoch, cap_period, cap_next;
+
+void Game_FrameCapGrid(uint64_t epoch, uint64_t period)
+{
+    SDL_AtomicLock(&cap_lock);
+    cap_epoch = epoch;
+    cap_period = period;
+    cap_next = 0;
+    SDL_AtomicUnlock(&cap_lock);
+}
+
+void Game_FrameCapWait(void)
+{
+    const uint64_t hz = SDL_GetPerformanceFrequency();
+    uint64_t epoch, period, next, now;
+
+    if (!Game_FrameCap) return;
+    SDL_AtomicLock(&cap_lock);
+    epoch = cap_epoch;
+    period = (cap_period != 0) ? cap_period : hz / 60u;
+    next = cap_next;
+    SDL_AtomicUnlock(&cap_lock);
+    while ((now = SDL_GetPerformanceCounter()) < next)
+    {
+        const uint64_t ms = (next - now) * 1000u / hz;
+        if (ms > 1) SDL_Delay((uint32_t)(ms - 1));
+    }
+    next = (now < epoch) ? epoch : epoch + ((now - epoch) / period + 1u) * period;
+    SDL_AtomicLock(&cap_lock);
+    cap_next = next;
+    SDL_AtomicUnlock(&cap_lock);
+}
+
 /* The thread of the frames: the game's frame through the palette into 32-bit
  * pixels (Display_Flip_Procedure), then on the screen (Game_Display_Flip: the
  * OpenGL of display/pc.c, made and used only here).  The host's main thread

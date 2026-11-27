@@ -35,6 +35,13 @@ void Game_RequestFlip(void);
 /* any thread: the same, for a picture the game did not ask for as a frame (the
  * VGA's at every retrace, Game_dosvga.c): the FPS's frames asked for leave it out */
 void Game_RequestRefresh(void);
+/* the frame cap (Display_Frame_Cap, the item Frame cap; 0, off, by default):
+ * Game_FrameCapWait, where a game has ended a frame, waits for the next tick of
+ * the grid Game_FrameCapGrid sets (in the performance counter: a tick, then the
+ * period; 0: 60 Hz), at once when the cap is off */
+extern volatile int Game_FrameCap;
+void Game_FrameCapGrid(uint64_t epoch, uint64_t period);
+void Game_FrameCapWait(void);
 /* Stage 58: the host's main thread (Game_Event_Loop) is the one that pumps SDL's events,
  * and it makes and changes the windows: a window of Windows gets its messages only on the
  * thread that made it, and on X11 and Wayland a window call waits for the server's answer,
