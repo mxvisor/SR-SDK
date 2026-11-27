@@ -94,6 +94,10 @@ static int Game_DosWorldInit(int argc, char *argv[])
 #ifdef GAME_DOS_SOUNDBLASTER
         Game_DosBlaster(),
 #endif
+#ifdef GAME_DOS_IFGM
+        /* the game runs its sound driver with system(), which needs it */
+        "COMSPEC=C:\\COMMAND.COM",
+#endif
 #ifdef GAME_DOS_ENV
         GAME_DOS_ENV,
 #endif

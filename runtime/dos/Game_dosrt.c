@@ -46,6 +46,9 @@
 #ifdef GAME_DOS_SOUNDBLASTER
 #include "Game_dossb.h"
 #endif
+#ifdef GAME_DOS_IFGM
+#include "Game_dosifgm.h"
+#endif
 
 /* SR turns a segment-override access into a call with the offset alone, the
  * segment dropped.  A DOS4GW game addresses two segments this way, one after
@@ -205,6 +208,9 @@ void Game_DosRuntimeDeinit(void)
 {
 #ifdef GAME_DOS_SOUNDBLASTER
     Game_DosSbShutdown();
+#endif
+#ifdef GAME_DOS_IFGM
+    Game_DosIfgmShutdown();
 #endif
     Game_DosProgramDeinit();
     Game_AudioDeinit();

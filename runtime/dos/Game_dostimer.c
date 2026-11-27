@@ -38,6 +38,9 @@
 #ifdef GAME_DOS_SOUNDBLASTER
 #include "Game_dossb.h"
 #endif
+#ifdef GAME_DOS_IFGM
+#include "Game_dosifgm.h"
+#endif
 
 /* The default SR_CheckTimer of a DOS game: the translated code calls it from
  * every ACTION_* macro (at backward jumps and calls), so it is where the host
@@ -47,7 +50,8 @@
  * start of each retrace (70 a second, as the VGA sends its picture out) unless
  * the game presented a frame of its own since the one before
  * (Game_DosVgaRetraceTick, Game_dosvga.c), and the IRQ of the Sound
- * Blaster is due (GAME_DOS_SOUNDBLASTER).  A game that has to do something
+ * Blaster is due (GAME_DOS_SOUNDBLASTER), or the sample of the IFGM driver
+ * has played out (GAME_DOS_IFGM).  A game that has to do something
  * else at INT 8 (a sound driver's timer) says what in GAME_DOS_TIMER_TICK()
  * of Game_hooks.h, in place of Game_DosTimerTick (the guest's INT 8 and
  * INT 1Ch handlers). */
@@ -76,6 +80,9 @@ extern "C" void SR_CheckTimer(void)
 
 #ifdef GAME_DOS_SOUNDBLASTER
     Game_DosSbDeliverIrq();
+#endif
+#ifdef GAME_DOS_IFGM
+    Game_DosIfgmTick();
 #endif
 
     /* after the interrupts, which run the guest's code and may come back

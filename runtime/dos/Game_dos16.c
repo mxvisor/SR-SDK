@@ -61,6 +61,7 @@
 #include "Game_dosfile.h"
 #include "Game_doskbd.h"
 #include "Game_doscd.h"
+#include "Game_dosifgm.h"
 #include "llasm_cpu.h"
 #undef eax
 #undef ebx
@@ -614,11 +615,33 @@ static int dos21(Game_DosRegs *regs, uint16_t ds, uint16_t *es)
         return mem_free(regs, *es);
     case 0x4a:
         return mem_resize(regs, *es);
-    case 0x4b:
-        /* no other programs (the sound drivers, the command interpreter) */
-        if (trace16()) fprintf(stderr, "real16: exec %s\n", (const char *)mem(((uint32_t)ds << 4) + Game_DosDX(regs)));
+    case 0x4b: {
+        /* no other programs (the sound drivers, the command interpreter); a
+         * sample driver of the IFGM kind is the runtime's (Game_dosifgm.c),
+         * and every command ends at once */
+        const char *program = (const char *)mem(((uint32_t)ds << 4) + Game_DosDX(regs));
+        if (trace16()) fprintf(stderr, "real16: exec %s\n", program);
+#ifdef GAME_DOS_IFGM
+        {
+            const uint32_t block = ((uint32_t)*es << 4) + Game_DosBX(regs);
+            const uint8_t *tail = mem(((uint32_t)rd16(block + 4) << 4) + rd16(block + 2));
+            char text[128];
+            const size_t length = tail[0] < sizeof(text) ? tail[0] : sizeof(text) - 1;
+            memcpy(text, tail + 1, length);
+            text[length] = 0;
+            if (Game_DosIfgmExec(program, text)) {
+                Game_DosIfgmBlock(mem(((uint32_t)GAME_IFGM_SEGMENT << 4) + GAME_IFGM_OFFSET));
+                wr16(GAME_IFGM_VECTOR * 4u, GAME_IFGM_OFFSET);
+                wr16(GAME_IFGM_VECTOR * 4u + 2, GAME_IFGM_SEGMENT);
+            }
+            Game_DosSetCarry(regs, 0);
+            return 1;
+        }
+#else
         Game_DosError(regs, 2);
         return 1;
+#endif
+    }
     case 0x4c:
         Game_ExitMain_Asm(Game_DosAL(regs));
         return 1;
@@ -675,6 +698,13 @@ static void interrupt16(_cpu *cpu, uint8_t number)
         Game_DosSetAX(&regs, 640);
         done = 1;
         break;
+#ifdef GAME_DOS_IFGM
+    case GAME_IFGM_VECTOR:
+        /* the sample driver (Game_dosifgm.c), set by INT 21h AH=4Bh */
+        Game_DosIfgmCall(&regs, mem(((uint32_t)es << 4) + (uint16_t)regs.esi));
+        done = 1;
+        break;
+#endif
     case 0x1a:
         if (Game_DosAH(&regs) == 0x00) {
             uint32_t ticks;
