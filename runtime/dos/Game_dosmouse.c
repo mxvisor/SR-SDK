@@ -50,7 +50,8 @@
  * position is the driver's own: turning the device moves it, and a touch away
  * from the on-screen buttons (gyro_mouse) and function 4 set it, so a tap puts
  * the pointer under the finger and the turns go on from there.  An on-screen
- * button may be the left button (TOUCHGAMEPAD_MOUSE_LEFT).  Another one may
+ * button may be the left button (TOUCHGAMEPAD_MOUSE_LEFT), or the right one
+ * (TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON).  Another one may
  * make the touches the right button (TOUCHGAMEPAD_MOUSE_RIGHT): a touch on the
  * picture that comes down while it is held (the gamepad's pointer, as SDL's
  * mouse is the first finger's, the one on that button) is the right button,
@@ -279,7 +280,8 @@ static void gyro_mouse(int width, int height, int *px, int *py, int *buttons)
 }
 
 /* The mouse's buttons of the on-screen gamepad: 1 the left one it holds, 2 a
- * touch that is the right button.  A touch of the gamepad's pointer that
+ * touch that is the right button or the right one it holds
+ * (TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON).  A touch of the gamepad's pointer that
  * comes down on the picture while its right button's modifier is held
  * (TOUCHGAMEPAD_MOUSE_RIGHT) is the right button until it is lifted, and puts
  * the mouse under the finger (the gyroscope's position is already there);
@@ -313,7 +315,7 @@ static int pad_mouse(int width, int height, int *px, int *py, int *buttons)
     (void)py;
     (void)buttons;
 #endif
-    return pad & 1;
+    return (pad & 1) | ((pad & 4) ? 2 : 0);
 }
 
 /* The rows of the picture the range covers: from *top, *rows of them. */
