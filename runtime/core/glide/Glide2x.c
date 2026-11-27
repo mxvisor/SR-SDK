@@ -2235,7 +2235,13 @@ uint32_t CCALL grSstWinOpen_c(uint32_t hWnd, uint32_t resolution, uint32_t refre
 
     if (!gl_start(num_color_buffers)) goto fail;
 
-    Glide_HostRetraceStart((refresh < sizeof(refresh_rates)) ? refresh_rates[refresh] : 60);
+    {
+        const unsigned hz = (refresh < sizeof(refresh_rates)) ? refresh_rates[refresh] : 60;
+
+        Glide_HostRetraceStart(hz);
+        /* the panel's line Picture: the refresh of the 3dfx card, not of the VGA mode set before */
+        Game_OsdRefresh((int)(hz * 1000u));
+    }
     win_open = 1;
     reset_state();
     gl_release();
