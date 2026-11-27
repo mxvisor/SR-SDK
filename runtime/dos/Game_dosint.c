@@ -886,12 +886,16 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
             /* alternate select: BL = 36h turns the refresh off (AL = 1) or on
              * (AL = 0), a faster VRAM while a game draws; the picture goes on
              * being presented.  BL = 10h: the EGA's memory and features,
-             * BH = 00h colour, BL = 03h 256 KB, CX = 0009h. */
+             * BH = 00h colour, BL = 03h 256 KB, CX = 0009h, for a real-mode
+             * game only: with an EGA there the graphics library of WATCOM a
+             * DOS/4GW game may link takes its columns from the BIOS data
+             * area, zeros in the port, and divides by them. */
             if ((uint8_t)regs->ebx == 0x36) {
                 Game_DosSetAL(regs, 0x12);
                 Game_DosSetCarry(regs, 0);
                 return;
             }
+#ifdef GAME_DOS_REAL16
             if ((uint8_t)regs->ebx == 0x10) {
                 regs->ebx = (regs->ebx & 0xffff0000u) | 0x0003u;
                 Game_DosSetCX(regs, 0x0009);
@@ -899,6 +903,7 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
                 Game_DosSetCarry(regs, 0);
                 return;
             }
+#endif
             break;
 #ifdef GAME_DOS_DISPLAY_COMBINATION
         case 0x1a:
