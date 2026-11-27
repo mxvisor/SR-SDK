@@ -252,11 +252,14 @@ static uint32_t display_width, display_height;
  * flip thread makes it under planes_lock, which the game's thread holds while
  * the window changes banks.  No linear frame buffer (VBE 2.0), no window B,
  * no window function to call (WinFuncPtr 0): a game changes banks with
- * INT 10h. */
+ * INT 10h.  The modes of 32K and 64K colours (high colour) are there too:
+ * 10Dh and 10Eh (320x200), 110h and 111h (640x480), two bytes a pixel in the
+ * direct colours 5:5:5 or 5:6:5 (green: 5 or 6 bits). */
 #define VBE_MEMORY (2u * 1024u * 1024u)
 #define VBE_BANK 0x10000u
-static const struct { uint16_t mode, width, height; } vbe_modes[] = {
-    { 0x100, 640, 400 }, { 0x101, 640, 480 }, { 0x103, 800, 600 }, { 0x105, 1024, 768 }
+static const struct { uint16_t mode, width, height, bytes, green; } vbe_modes[] = {
+    { 0x100, 640, 400, 1, 0 }, { 0x101, 640, 480, 1, 0 }, { 0x103, 800, 600, 1, 0 }, { 0x105, 1024, 768, 1, 0 },
+    { 0x10d, 320, 200, 2, 5 }, { 0x10e, 320, 200, 2, 6 }, { 0x110, 640, 480, 2, 5 }, { 0x111, 640, 480, 2, 6 },
 };
 static uint8_t *vbe_frame;
 static int vbe_mode = -1;               /* the index of the mode set in vbe_modes, -1: none */
@@ -369,11 +372,13 @@ static void vbe_set_bank(uint32_t bank)
     SDL_UnlockMutex(planes_lock);
 }
 
-/* The flip thread: a VESA mode from the frame through the palette */
+/* The flip thread: a VESA mode from the frame, through the palette or from
+ * the colours 5:5:5 or 5:6:5 of its pixels */
 static void flip_vbe(uint32_t *out)
 {
     const uint32_t *palette = Game_GetPalette();
     const uint32_t width = vbe_modes[vbe_mode].width, height = vbe_modes[vbe_mode].height;
+    const uint32_t bytes = vbe_modes[vbe_mode].bytes;
     uint32_t x, y;
 
     Render_Width = width;
@@ -383,11 +388,25 @@ static void flip_vbe(uint32_t *out)
     for (y = 0; y < height; y++) {
         const uint32_t line = vbe_start + y * vbe_pitch;
         const uint8_t *pixels = vbe_frame + line;
-        if (line + width > VBE_MEMORY) {
+        if (line + width * bytes > VBE_MEMORY) {
             memset(out, 0, (size_t)(height - y) * width * sizeof(*out));
             break;
         }
-        for (x = 0; x < width; x++) out[x] = palette[pixels[x]];
+        if (bytes == 2 && vbe_modes[vbe_mode].green == 6) {
+            for (x = 0; x < width; x++) {
+                const uint32_t pixel = pixels[2 * x] | (uint32_t)pixels[2 * x + 1] << 8;
+                const uint32_t r = pixel >> 11, g = (pixel >> 5) & 0x3fu, b = pixel & 0x1fu;
+                out[x] = 0xff000000u | ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
+            }
+        } else if (bytes == 2) {
+            for (x = 0; x < width; x++) {
+                const uint32_t pixel = pixels[2 * x] | (uint32_t)pixels[2 * x + 1] << 8;
+                const uint32_t r = (pixel >> 10) & 0x1fu, g = (pixel >> 5) & 0x1fu, b = pixel & 0x1fu;
+                out[x] = 0xff000000u | ((r << 3 | r >> 2) << 16) | ((g << 3 | g >> 2) << 8) | (b << 3 | b >> 2);
+            }
+        } else {
+            for (x = 0; x < width; x++) out[x] = palette[pixels[x]];
+        }
         out += width;
     }
     SDL_UnlockMutex(planes_lock);
@@ -681,17 +700,25 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
         put16(block, 0x04, VBE_BANK / 1024);    /* granularity and size, KB */
         put16(block, 0x06, VBE_BANK / 1024);
         put16(block, 0x08, DOS_VGA_ADDRESS >> 4);
-        put16(block, 0x10, vbe_modes[index].width);
+        put16(block, 0x10, vbe_modes[index].width * vbe_modes[index].bytes);
         put16(block, 0x12, vbe_modes[index].width);
         put16(block, 0x14, vbe_modes[index].height);
         block[0x16] = 8;                        /* the character cell */
         block[0x17] = 16;
         block[0x18] = 1;                        /* planes */
-        block[0x19] = 8;                        /* bits per pixel */
+        block[0x19] = (uint8_t)(vbe_modes[index].bytes == 2 ? 10 + vbe_modes[index].green : 8);  /* bits per pixel */
         block[0x1a] = 1;                        /* banks (of the memory model) */
-        block[0x1b] = 4;                        /* packed pixels */
-        block[0x1d] = (uint8_t)(VBE_MEMORY / ((uint32_t)vbe_modes[index].width * vbe_modes[index].height) - 1);
+        block[0x1b] = vbe_modes[index].bytes == 2 ? 6 : 4;  /* direct colour, packed pixels */
+        block[0x1d] = (uint8_t)(VBE_MEMORY / ((uint32_t)vbe_modes[index].width * vbe_modes[index].bytes * vbe_modes[index].height) - 1);
         block[0x1e] = 1;
+        if (vbe_modes[index].bytes == 2) {
+            /* blue 5 bits from bit 0, green 5 or 6 from bit 5, red 5 above them;
+             * 5:5:5 has a reserved bit on top */
+            block[0x1f] = 5; block[0x20] = (uint8_t)(5 + vbe_modes[index].green);
+            block[0x21] = (uint8_t)vbe_modes[index].green; block[0x22] = 5;
+            block[0x23] = 5; block[0x24] = 0;
+            if (vbe_modes[index].green == 5) { block[0x25] = 1; block[0x26] = 15; }
+        }
         Game_DosSetAX(regs, 0x004f);
         return 1;
     case 0x02:
@@ -711,9 +738,11 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
             memset(Game_FrameBuffer, 0, DOS_VGA_SIZE);
         }
         vbe_mode = index;
+        if (trace_vga()) fprintf(stderr, "VGA VESA mode %03xh: %ux%u, %u bits\n", vbe_modes[index].mode, vbe_modes[index].width,
+                                 vbe_modes[index].height, vbe_modes[index].bytes == 2 ? 10u + vbe_modes[index].green : 8u);
         retrace_update();
         vbe_bank = 0;
-        vbe_pitch = vbe_modes[index].width;
+        vbe_pitch = vbe_modes[index].width * vbe_modes[index].bytes;
         vbe_start = 0;
         SDL_UnlockMutex(planes_lock);
         if (Game_DosBX(regs) & 0x4000u) {
@@ -741,18 +770,18 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
         const uint8_t function = (uint8_t)regs->ebx;
         if (vbe_mode < 0 || function > 3) break;
         if (function == 0 || function == 2) {
-            const uint32_t pitch = Game_DosCX(regs);
-            if (pitch < vbe_modes[vbe_mode].width || pitch * vbe_modes[vbe_mode].height > VBE_MEMORY) break;
+            const uint32_t pitch = Game_DosCX(regs) * (function == 0 ? vbe_modes[vbe_mode].bytes : 1u);
+            if (pitch < vbe_modes[vbe_mode].width * vbe_modes[vbe_mode].bytes || pitch * vbe_modes[vbe_mode].height > VBE_MEMORY) break;
             SDL_LockMutex(planes_lock);
             vbe_pitch = pitch;
             SDL_UnlockMutex(planes_lock);
         }
         if (function == 3) {
             Game_DosSetBX(regs, (uint16_t)(VBE_MEMORY / vbe_modes[vbe_mode].height > 0xffffu ? 0xffffu : VBE_MEMORY / vbe_modes[vbe_mode].height));
-            Game_DosSetCX(regs, Game_DosBX(regs));
+            Game_DosSetCX(regs, (uint16_t)(Game_DosBX(regs) / vbe_modes[vbe_mode].bytes));
         } else {
             Game_DosSetBX(regs, (uint16_t)vbe_pitch);
-            Game_DosSetCX(regs, (uint16_t)vbe_pitch);
+            Game_DosSetCX(regs, (uint16_t)(vbe_pitch / vbe_modes[vbe_mode].bytes));
             Game_DosSetDX(regs, (uint16_t)(VBE_MEMORY / vbe_pitch > 0xffffu ? 0xffffu : VBE_MEMORY / vbe_pitch));
         }
         Game_DosSetAX(regs, 0x004f);
@@ -764,12 +793,12 @@ int Game_DosVbe(Game_DosRegs *regs, uint32_t buffer)
         if (vbe_mode < 0) break;
         if (function == 0x00 || function == 0x80) {
             SDL_LockMutex(planes_lock);
-            vbe_start = Game_DosDX(regs) * vbe_pitch + Game_DosCX(regs);
+            vbe_start = Game_DosDX(regs) * vbe_pitch + Game_DosCX(regs) * vbe_modes[vbe_mode].bytes;
             SDL_UnlockMutex(planes_lock);
             Game_DosRequestPresent();
         } else if (function == 0x01) {
             regs->ebx &= 0xffff00ffu;
-            Game_DosSetCX(regs, (uint16_t)(vbe_start % vbe_pitch));
+            Game_DosSetCX(regs, (uint16_t)(vbe_start % vbe_pitch / vbe_modes[vbe_mode].bytes));
             Game_DosSetDX(regs, (uint16_t)(vbe_start / vbe_pitch));
         } else break;
         Game_DosSetAX(regs, 0x004f);
