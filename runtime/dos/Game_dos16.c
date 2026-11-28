@@ -62,6 +62,7 @@
 #include "Game_doskbd.h"
 #include "Game_doscd.h"
 #include "Game_dosifgm.h"
+#include "Game_dosmasi.h"
 #include "Game_dosvga.h"
 #include "llasm_cpu.h"
 #undef eax
@@ -1299,8 +1300,8 @@ static int ne_rtm(_cpu *cpu, unsigned int ordinal)
 /* A module of MASI (Epic's sound system: a card's driver, the PSM player) the
  * program loaded into a block of its memory: the file as it is, from the
  * signature "\xfePMOD16\xfe".  Its code is not run: the runtime answers its
- * calls on the host, with silence.  The block of a linear address, if it holds
- * a module: its base, 0 if none. */
+ * calls on the host (Game_dosmasi.c with GAME_DOS_MASI; silence without it).
+ * The block of a linear address, if it holds a module: its base, 0 if none. */
 static uint32_t ne_masi_module(uint32_t linear)
 {
     static const uint8_t signature[8] = { 0xfe, 'P', 'M', 'O', 'D', '1', '6', 0xfe };
@@ -1317,6 +1318,13 @@ static uint32_t ne_masi_module(uint32_t linear)
     return 0;
 }
 
+#ifdef GAME_DOS_MASI
+extern "C" uint32_t Game_Dos16FarLinear(uint32_t far_pointer)
+{
+    return ne_ldt[(far_pointer >> 16) >> 3].base + (far_pointer & 0xffffu);
+}
+#endif
+
 /* a far call into a module: where the code goes on (its retf) */
 static uint32_t ne_masi_call(_cpu *cpu, uint32_t base, uint32_t linear)
 {
@@ -1328,6 +1336,19 @@ static uint32_t ne_masi_call(_cpu *cpu, uint32_t base, uint32_t linear)
     if (trace16() || getenv(GAME_ENV("TRACE_MASI")) != NULL)
         fprintf(stderr, "masi: %.12s +%04X bx=%04x eax=%08x ecx=%08x edx=%08x esi=%08x edi=%08x ds=%04x es=%04x\n", name,
                 linear - base, cpu->_ebx & 0xffffu, cpu->_eax, cpu->_ecx, cpu->_edx, cpu->_esi, cpu->_edi, x86_ds_sel, x86_es_sel);
+#ifdef GAME_DOS_MASI
+    {
+        Game_MasiRegs regs = { cpu->_eax, cpu->_ebx, cpu->_ecx, cpu->_edx, cpu->_esi, cpu->_edi };
+        if (Game_DosMasiCall(base, linear - base, &regs)) {
+            cpu->_eax = regs.eax;
+            cpu->_ebx = regs.ebx;
+            cpu->_ecx = regs.ecx;
+            cpu->_edx = regs.edx;
+            cpu->_esi = regs.esi;
+            cpu->_edi = regs.edi;
+        }
+    }
+#endif
     cpu->_eflags &= ~FLAG_CF;
     ip = pop16(cpu);
     cs = pop16(cpu);

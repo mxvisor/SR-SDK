@@ -80,6 +80,7 @@ published.
 | Ecstatica II | two programs: DOS, DOS/4GW; Windows 95 (the official patch's) | DOS: Watcom C/C++32, VESA 640×480; Windows 95: Watcom, DirectDraw, DirectSound, Sound Images' music driver (`SIMD_W95.DLL`) | DOS: Linux, Windows, Android; Windows 95: Linux, Windows | work in progress: in both programs the intro with music and sound, the menu |
 | Grand Theft Auto | four programs: DOS, DOS/4G (256 colours; high colour; 3dfx); Windows 95 | DMA Design's engine; DOS: Watcom C/C++32, VESA, Miles Sound System, Glide 2 (the 3dfx program); Windows 95: Visual C++, SciTech MGL on DirectDraw, Miles Sound System 3.6, Smacker | 3dfx and 256 colours: Linux, Windows, Android; Windows 95: Linux, Windows, Android | work in progress: the 3dfx (the main one) and 256-colour programs play; the Windows 95 one being finished; the high-colour one not yet |
 | Alone in the Dark | DOS, real mode (16-bit) | Borland C++; VGA mode 13h; self-modifying code; CD audio (MSCDEX); the IFGM sample driver (Sound Blaster effects) | Linux, Windows, Android | work in progress: the intro, the menu, the game plays, with CD music and sound effects |
+| Jazz Jackrabbit | DOS, 16-bit protected mode (an NE of Borland's RTM) | Borland Pascal 7; VGA mode X, sprites compiled to 8086 code; Epic's MASI (Sound Blaster driver, PSM music) | Linux, Windows, Android | work in progress: the menus, the levels, music and sound effects |
 <!-- /ports -->
 
 ## A game repository
