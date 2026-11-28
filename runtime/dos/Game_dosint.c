@@ -919,6 +919,14 @@ void Game_DosDispatch(uint8_t number, Game_DosRegs *regs)
             Game_DosSetCarry(regs, 0);
             return;
 #endif
+        case 0x11:
+            /* AL = 30h, the font: CX = its height (16), DL = the rows - 1
+             * (24); ES:BP, the font itself, is not here (unchanged) */
+            if (Game_DosAL(regs) != 0x30) break;
+            Game_DosSetCX(regs, 16);
+            regs->edx = (regs->edx & 0xffffff00u) | 24u;
+            Game_DosSetCarry(regs, 0);
+            return;
         case 0x01:      /* cursor shape: CH/CL the first/last line */
             cursor_shape = Game_DosCX(regs);
             Game_DosSetCarry(regs, 0);

@@ -6,6 +6,7 @@ paths of the game's files as arguments.
 | File | What it does |
 |---|---|
 | `leparse.py` | LE (DOS4GW) header, object table, address map; an executable bound to DOS/4G (the extender before the program) is read from the program's own MZ |
+| `neparse.py` | NE (Borland RTM / DPMI16, Win16) header, segments, imports with KERNEL names, entry table, relocations (`--relocs`, chains followed), `--json`; `NeImage` for scripts |
 | `lefixups.py` | the LE fixup records, by target range |
 | `sr_cov.py`, `sr_iterate.py` | code that SR still emits as data: candidates for `fixup_interpret_as_code.sci`, iterated until stable (`--exe NAME` names the game's executable) |
 | `sr_llcode.py` | a DOS game's SR input grown from SR's llasm output (run in a `-recomp` directory; it runs scons itself): `candidates` (code SR wrote as `dlabel` whose address the program takes), `add FILE` (one label at a time: SR's "unknown flags on start of region" answered in `instruction_flags.sci`, a label that SR or `llasm.py` rejects dropped), `bisect` (the lines of `fixup_interpret_as_code.sci` SR or `llasm.py` fails on), `grow` (the three until nothing new), `flags` (the flags after a call that a callee returns: `loc_<return>,0x00,<mask>` lines until SR passes); `--target NAME` takes the SR input of `game-NAME/` |

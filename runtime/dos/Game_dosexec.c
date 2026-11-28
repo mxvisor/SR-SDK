@@ -97,6 +97,7 @@ static int exec_running;
 static int exec_status;
 static uint8_t exec_code;
 
+#ifdef GAME_EXE_MODULES
 static int trace_exec(void)
 {
     static int enabled = -1;
@@ -112,6 +113,7 @@ static int names_differ(const char *a, const char *b, size_t length)
         if (toupper((unsigned char)a[index]) != toupper((unsigned char)b[index])) return 1;
     return 0;
 }
+#endif
 
 #ifdef GAME_EXE_MODULES
 /* the module of a program's path (C:\DIR\NAME.EXE, name), NULL for none */

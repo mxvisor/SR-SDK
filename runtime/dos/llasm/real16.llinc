@@ -19,15 +19,25 @@
 ;;  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ;;  SOFTWARE.
 
-; What the code of a real-mode program (SR's frontends/mz) calls: the runtime
-; of Game_dos16.c, for a game that says GAME_DOS_REAL16.  Its
+; What the code of a real-mode program (SR's frontends/mz) or of a 16-bit
+; protected-mode one (an NE, frontends/ne) calls: the runtime of Game_dos16.c,
+; for a game that says GAME_DOS_REAL16 (and GAME_DOS_NE16).  Its
 ; game/llasm/extern.llinc includes this file after dos.llinc.
 
-; the bases (segment << 4) of CS, DS, ES and SS
+; the bases of CS, DS, ES, SS, FS and GS (real mode: segment << 4)
 extern x86_cs
 extern x86_ds
 extern x86_es
 extern x86_ss
+extern x86_fs
+extern x86_gs
+; an NE (protected mode, GAME_DOS_NE16): the selectors in them
+extern x86_cs_sel
+extern x86_ds_sel
+extern x86_es_sel
+extern x86_ss_sel
+extern x86_fs_sel
+extern x86_gs_sel
 
 ; the procedure of the code at a linear address (a return, a far pointer)
 func x86_dispatch16 $, linear
@@ -37,3 +47,17 @@ funcv x86_string16 $, kind
 funcv x86_bcd16 $, kind
 ; int n
 funcv x86_int16 $, number
+; a shift or rotation with its flags (a count in CL; shld, shrd):
+; the operation | bytes << 4 | count << 8; the result
+func x86_shift16 $, value, other, kind
+; an NE: a segment register (0 ES, 1 CS, 2 SS, 3 DS, 4 FS, 5 GS) gets a
+; selector and its base
+funcv x86_segment16 $, segment, selector
+; real_mode_vga (SR.cfg): a load or store of 1, 2 or 4 bytes in the VGA window
+; (A0000h-AFFFFh); a read leaves the value in x86_vga16_value
+extern x86_vga16_value
+funcv x86_vga16_read $, linear, size
+funcv x86_vga16_write $, linear, value, size
+; an NE: verr (kind 0), verw (1): whether the selector is one to read (write)
+; through, in ZF
+funcv x86_verify16 $, selector, kind

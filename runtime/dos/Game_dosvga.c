@@ -47,6 +47,11 @@ static uint8_t dac_write_component;
 static uint8_t dac_read_index;
 static uint8_t dac_read_component;
 static uint8_t dac_state; /* port 3C7h read: 0 after 3C8h (writing), 3 after 3C7h (reading) */
+/* the attribute controller's other registers, 10h-14h (Mode Control, Overscan,
+ * Color Plane Enable, Horizontal Pixel Panning, Color Select), its index and
+ * the flip-flop of port 3C0h (0: the next write is an index; a read of port
+ * 3DAh clears it) */
+static uint8_t attribute_more[5], attribute_index, attribute_data;
 
 /* 6-bit DAC level -> 8 bits, linear and rounded to nearest (63 -> 255).  This
  * is dosbox-staging's mapping, so port frames match the reference pixel for
@@ -142,6 +147,7 @@ static uint8_t input_status1(void)
 {
     const uint64_t frame = retrace_frame();
     const uint64_t now = SDL_GetPerformanceCounter(), position = (now - epoch) % frame;
+    attribute_data = 0;
     if (position >= frame * sync_first / lines_total && position < frame * sync_last / lines_total) {
         /* a game that waits for the retrace has finished the frame before
          * (it shows the next one at the retrace) */
@@ -233,6 +239,8 @@ static uint8_t memory_mode;             /* the sequencer's Memory Mode (index 4)
 static uint8_t crtc_index, crtc[0x19];  /* the standard CRTC registers */
 static int latch_copy;                  /* a latch copy was set up and Game_DosVgaCopy not called */
 static int window_plane = -1;           /* the plane in the window, -1: none */
+static int direct;                      /* Game_DosVgaPlanarBegin: the planes taken without the window */
+static uint8_t latches[4];              /* the latches, loaded by a read of Game_DosVgaPlanarRead */
 static uint8_t window_mask;             /* the planes its writes go to */
 static SDL_mutex *planes_lock;
 static uint8_t seq_index, map_mask = 0x0f;
@@ -330,16 +338,25 @@ static uint32_t crtc_step(void)
 }
 
 /* The flip thread: mode 13h unchained from the planes (the window flushed into
- * them first) through the palette */
+ * them first) through the palette.  The lines after the scan line of the
+ * CRTC's Line Compare (18h, bit 8 in bit 4 of 07h, bit 9 in bit 6 of 09h) come
+ * from address 0 (a split screen: a status bar under a scrolled picture); the
+ * Horizontal Pixel Panning of the attribute controller (13h: 0, 2, 4, 6 in
+ * 256 colours) shifts the picture by up to three pixels, the lines of the
+ * split too unless bit 5 of its Mode Control (10h) says otherwise. */
 static void flip_unchained(uint32_t *out)
 {
     const uint32_t *palette = Game_GetPalette();
     const uint32_t step = crtc_step(), pitch = crtc[0x13] * 2u * step;
     const uint32_t start = (((uint32_t)crtc[0x0c] << 8) | crtc[0x0d]) * step;
     const uint32_t end = (crtc[0x12] | ((crtc[0x07] & 0x02u) << 7) | ((crtc[0x07] & 0x40u) << 3)) + 1u;
-    uint32_t height = end / ((crtc[0x09] & 0x1fu) + 1u), x, y;
+    const uint32_t scans = ((crtc[0x09] & 0x1fu) + 1u) * ((crtc[0x09] & 0x80) ? 2u : 1u);
+    const uint32_t compare = crtc[0x18] | ((crtc[0x07] & 0x10u) << 4) | ((crtc[0x09] & 0x40u) << 3);
+    const uint32_t split = compare / scans + 1u;
+    const uint32_t pan = (attribute_more[3] & 7u) >> 1;
+    const uint32_t split_pan = (attribute_more[0] & 0x20) ? 0 : pan;
+    uint32_t height = end / scans, x, y;
 
-    if (crtc[0x09] & 0x80) height /= 2;
     if (height < 200 || height > 240) height = 200;
     Render_Width = 320;
     Render_Height = height;
@@ -347,8 +364,12 @@ static void flip_unchained(uint32_t *out)
     window_flush();
     if (window_plane >= 0 && window_mask != (1u << window_plane)) memcpy(snapshot, Game_FrameBuffer, plane_bytes);
     for (y = 0; y < height; y++) {
-        const uint32_t line = start + y * pitch;
-        for (x = 0; x < 320; x++) out[x] = palette[planes[x & 3][(line + (x >> 2) * step) & (PLANE_MAX - 1)]];
+        const uint32_t line = y < split ? start + y * pitch : (y - split) * pitch;
+        const uint32_t shift = y < split ? pan : split_pan;
+        for (x = 0; x < 320; x++) {
+            const uint32_t pixel = x + shift;
+            out[x] = palette[planes[pixel & 3][(line + (pixel >> 2) * step) & (PLANE_MAX - 1)]];
+        }
         out += 320;
     }
     SDL_UnlockMutex(planes_lock);
@@ -481,6 +502,9 @@ void Game_DosVgaSetMode(uint8_t mode, int clear)
         0x00, 0x00, 0x00, 0x9c, 0x8e, 0x8f, 0x28, 0x40, 0x96, 0xb9, 0xa3, 0xff
     };
     bios_mode = mode & 0x7f;
+    memset(attribute_more, 0, sizeof(attribute_more));
+    attribute_more[0] = bios_mode == 0x13 ? 0x41 : 0x01;
+    attribute_more[2] = 0x0f;
     memory_mode = bios_mode == 0x13 ? 0x0e : 0x06;
     if (bios_mode == 0x13) memcpy(crtc, crtc_13h, sizeof(crtc));
     else memset(crtc, 0, sizeof(crtc));
@@ -580,6 +604,100 @@ uint32_t Game_DosVgaCopy(uint32_t destination, uint32_t source, uint32_t count)
         for (index = 0; index < count; index++) to[index] = from[index];
     }
     return count;
+}
+
+/* A byte of a plane with what the window holds for it: the plane in the
+ * window when the window writes to it alone, a byte the window changed (from
+ * its snapshot) when it writes to several planes, else the plane. */
+static uint8_t plane_byte(unsigned int plane, uint32_t offset)
+{
+    const uint8_t *window = Game_FrameBuffer;
+    if (window_plane >= 0 && offset < plane_bytes && (window_mask & (1u << plane))) {
+        if (window_mask == (1u << window_plane)) return window[offset];
+        if (window[offset] != snapshot[offset]) return window[offset];
+    }
+    return planes[plane][offset];
+}
+
+/* Stores a byte of a plane so that a flush of the window keeps it: a byte the
+ * window changed for several planes goes into them first, a byte of the plane
+ * in the window goes into the window and its snapshot too. */
+static void set_plane_byte(unsigned int plane, uint32_t offset, uint8_t value)
+{
+    uint8_t *window = Game_FrameBuffer;
+    if (window_plane >= 0 && offset < plane_bytes) {
+        if (window_mask != 0 && window_mask != (1u << window_plane) && window[offset] != snapshot[offset]) {
+            for (unsigned int other = 0; other < 4; other++)
+                if (window_mask & (1u << other)) planes[other][offset] = window[offset];
+            snapshot[offset] = window[offset];
+        }
+        if ((int)plane == window_plane) {
+            window[offset] = value;
+            snapshot[offset] = value;
+        }
+    }
+    planes[plane][offset] = value;
+}
+
+int Game_DosVgaPlanarBegin(void)
+{
+    if (!planar || direct) return direct;
+    /* the window stays: plane_byte and set_plane_byte keep to it */
+    SDL_LockMutex(planes_lock);
+    direct = 1;
+    return 1;
+}
+
+uint8_t Game_DosVgaPlanarRead(uint32_t offset)
+{
+    offset &= PLANE_MAX - 1;
+    uint8_t same = 0xff;
+    for (unsigned int plane = 0; plane < 4; plane++) latches[plane] = plane_byte(plane, offset);
+    if (!(gc[5] & 0x08)) return latches[gc[4] & 3];
+    /* read mode 1: the pixels of the Color Compare (02h) in the planes of Color Don't Care (07h) */
+    for (unsigned int plane = 0; plane < 4; plane++)
+        if (gc[7] & (1u << plane)) same &= (uint8_t)~(latches[plane] ^ ((gc[2] & (1u << plane)) ? 0xff : 0x00));
+    return same;
+}
+
+void Game_DosVgaPlanarWrite(uint32_t offset, uint8_t value)
+{
+    /* the graphics controller's write: mode (05h), rotation and function (03h),
+     * set/reset and its enable (00h, 01h), bit mask (08h), against the latches */
+    const uint8_t mask = map_mask & 0x0f, mode = gc[5] & 3, function = (gc[3] >> 3) & 3;
+    const unsigned int rotate = gc[3] & 7;
+    const uint8_t rotated = (uint8_t)((value >> rotate) | (value << ((8 - rotate) & 7)));
+    uint8_t bits = gc[8];
+
+    offset &= PLANE_MAX - 1;
+    if (mode == 1 || bits == 0) latch_copy = 0;
+    if (mode == 3) bits &= rotated;
+    for (unsigned int plane = 0; plane < 4; plane++) {
+        uint8_t data;
+        if (!(mask & (1u << plane))) continue;
+        if (mode == 1) {
+            set_plane_byte(plane, offset, latches[plane]);
+            continue;
+        }
+        if (mode == 2) data = (value & (1u << plane)) ? 0xff : 0x00;
+        else if (mode == 3 || (gc[1] & (1u << plane))) data = (gc[0] & (1u << plane)) ? 0xff : 0x00;
+        else data = rotated;
+        switch (function) {
+        case 1: data &= latches[plane]; break;
+        case 2: data |= latches[plane]; break;
+        case 3: data ^= latches[plane]; break;
+        default: break;
+        }
+        set_plane_byte(plane, offset, (uint8_t)((data & bits) | (latches[plane] & ~bits)));
+    }
+}
+
+void Game_DosVgaPlanarEnd(void)
+{
+    if (!direct) return;
+    direct = 0;
+    SDL_UnlockMutex(planes_lock);
+    window_select();
 }
 
 void Game_DosVgaSetAttribute(uint8_t index, uint8_t value)
@@ -831,7 +949,7 @@ static void register_out(uint16_t port, uint8_t value)
         if (seq_index == 2) {
             map_mask = value;
             reading = 0;
-            if (planar) window_select();
+            if (planar && !direct) window_select();
         } else if (seq_index == 4) set_memory_mode(value);
         if (trace_vga() && (seq_index == 2 || seq_index == 4))
             fprintf(stderr, "VGA seq[%u]=%02x\n", seq_index, value);
@@ -842,8 +960,13 @@ static void register_out(uint16_t port, uint8_t value)
         if (gc_index < sizeof(gc)) gc[gc_index] = value;
         if (gc_index == 4) {
             reading = 1;
-            if (planar) window_select();
+            if (planar && !direct) window_select();
         }
+#ifdef GAME_DOS_VGA_DIRECT
+        /* the game's loads and stores in A0000h go through the planes (SR's
+         * real_mode_vga): the latches, the write modes and the function are there */
+        break;
+#endif
         if (planar == PLANAR_256 && ((gc[5] & 3) == 1 || ((gc[5] & 3) == 0 && gc[8] == 0))) {
             /* a latch copy: Game_DosVgaCopy is to be called before it ends */
             latch_copy = 1;
@@ -859,11 +982,27 @@ static void register_out(uint16_t port, uint8_t value)
             fprintf(stderr, GAME_NAME ": VGA write mode %u, bit mask %02x, set/reset %02x not emulated\n", gc[5] & 3, gc[8], gc[1]);
         }
         break;
+    case 0x3c0:
+        attribute_data ^= 1;
+        if (attribute_data) {
+            attribute_index = value;
+            break;
+        }
+        if ((attribute_index & 0x1f) < 16) attribute[attribute_index & 0x0f] = value;
+        else if ((attribute_index & 0x1f) < 0x15) {
+            attribute_more[(attribute_index & 0x1f) - 0x10] = value;
+            /* the panning goes with the start address of a frame: no frame of its own */
+            if (planar == PLANAR_256 && (attribute_index & 0x1f) == 0x13) Game_DosRequestRefresh();
+        }
+        break;
     case 0x3d4: crtc_index = value; break;
     case 0x3d5:
         if (crtc_index < sizeof(crtc)) {
             crtc[crtc_index] = value;
-            if (planar == PLANAR_256 && (crtc_index == 0x0c || crtc_index == 0x0d)) Game_DosRequestPresent();
+            /* a frame of the game: the start address, its low byte last (a game
+             * writes 0Ch, then 0Dh); the high byte, the split's line: shown, not counted */
+            if (planar == PLANAR_256 && crtc_index == 0x0d) Game_DosRequestPresent();
+            else if (planar == PLANAR_256 && (crtc_index == 0x0c || crtc_index == 0x18)) Game_DosRequestRefresh();
             if (crtc_index == 0x06 || crtc_index == 0x07 || crtc_index == 0x10 || crtc_index == 0x11) retrace_update();
         }
         break;
@@ -888,6 +1027,11 @@ int Game_DosVgaIn(uint16_t port, uint32_t *value)
         return 1;
     case 0x3da:
         *value = input_status1();
+        return 1;
+    case 0x3c0: *value = attribute_index; return 1;
+    case 0x3c1:
+        *value = (attribute_index & 0x1f) < 16 ? attribute[attribute_index & 0x0f]
+               : (attribute_index & 0x1f) < 0x15 ? attribute_more[(attribute_index & 0x1f) - 0x10] : 0;
         return 1;
     case 0x3c4: *value = seq_index; return 1;
     case 0x3c5: *value = seq_index == 2 ? map_mask : seq_index == 4 ? memory_mode : 0; return 1;
@@ -923,6 +1067,7 @@ int Game_DosVgaOut(uint16_t port, uint8_t value)
             dac_write_index++;
         }
         return 1;
+    case 0x3c0:
     case 0x3c4:
     case 0x3c5:
     case 0x3ce:

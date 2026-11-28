@@ -89,6 +89,19 @@ void Game_DosVgaOwnFrame(void);
  * instruction_replacements.sci calls it in place of the copy.  Returns count. */
 uint32_t Game_DosVgaCopy(uint32_t destination, uint32_t source, uint32_t count);
 
+/* The planes for code the runtime runs itself (an interpreter of code the game
+ * made), past the window: Begin takes them (1, or 0 in a mode without planes),
+ * Read loads the latches with the byte of each plane at the offset and returns
+ * that of the Read Map Select (read mode 1: the colour compare), Write stores
+ * to the planes of the Map Mask as the graphics controller says (write modes
+ * 0-3, rotation, set/reset, the function against the latches, the Bit Mask),
+ * End gives them back to the window.  The Map Mask may change between (OUT
+ * 3C5h).  The window stays meanwhile: a byte it holds is the plane's. */
+int Game_DosVgaPlanarBegin(void);
+uint8_t Game_DosVgaPlanarRead(uint32_t offset);
+void Game_DosVgaPlanarWrite(uint32_t offset, uint8_t value);
+void Game_DosVgaPlanarEnd(void);
+
 #ifdef __cplusplus
 }
 #endif

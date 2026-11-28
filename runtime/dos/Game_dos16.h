@@ -30,7 +30,12 @@
 /* A real-mode program (an MZ with 16-bit code, SR's frontends/mz), for a game
  * that says GAME_DOS_REAL16 in Game_hooks.h; Game_dos16.c.  Its image is at
  * GAME_DOS_REAL16_SEGMENT (the real_mode_load_segment of its SR.cfg) in the
- * DOS memory, which is the low megabyte of the guest window as it is. */
+ * DOS memory, which is the low megabyte of the guest window as it is.
+ *
+ * With GAME_DOS_NE16 too, the program is a 16-bit protected-mode one (an NE
+ * of a DOS extender, SR's frontends/ne): SR has loaded it, and its segments
+ * go to the bases SR gave them (ne_load_base, above the megabyte);
+ * GAME_GUEST_LOW_MEMORY() of Game_hooks.h must hold GAME_DOS_NE16_MEMORY. */
 
 #ifdef __cplusplus
 extern "C" {
