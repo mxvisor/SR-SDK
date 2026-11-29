@@ -51,6 +51,9 @@ void Game_DosPitProgram(uint32_t divisor);
  * stall the interrupts missed are not caught up.  It also keeps the BIOS's
  * tick count at 0040:006Ch. */
 void Game_DosPitRun(void (*irq)(void));
+/* The host's performance counter's ticks until the next interrupt is due, 0
+ * when it is due now (a wait of the game's thread that sleeps till then). */
+uint64_t Game_DosPitDueIn(void);
 /* INT 1Ah AH=00h: the BIOS ticks since midnight, 65536 PIT clocks each. */
 uint32_t Game_DosPitBiosTicks(void);
 

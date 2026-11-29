@@ -181,6 +181,14 @@ void Game_DosPitRun(void (*irq)(void))
     }
 }
 
+uint64_t Game_DosPitDueIn(void)
+{
+    const uint64_t now = pit_clock();
+
+    if (now >= next_irq) return 0;
+    return (next_irq - now) * SDL_GetPerformanceFrequency() / PIT_FREQUENCY;
+}
+
 uint32_t Game_DosPitBiosTicks(void)
 {
     return (uint32_t)(pit_clock() >> 16);

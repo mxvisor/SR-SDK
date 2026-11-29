@@ -35,6 +35,7 @@
 #include "Game_thread.h"
 #include "Game_osd.h"
 #include "Game_dosmem.h"
+#include "Game_dospit.h"
 #include "Game_dosrt.h"
 #include "Game_hooks.h"
 
@@ -176,8 +177,15 @@ uint32_t Game_DosVgaWaitRetrace(void)
     uint64_t start = now - (now - epoch) % frame + frame * sync_first / lines_total;
     if (start <= now) start += frame;
     while ((now = SDL_GetPerformanceCounter()) < start) {
-        const uint64_t ms = (start - now) * 1000u / hz;
+        /* the timer's interrupts come while it waits, as at a wait on port
+         * 3DAh: a game that programs the PIT anew in its handler counts the
+         * next tick from there, and a tick held till the retrace would make
+         * the ticks as few as the frames */
+        const uint64_t due = Game_DosPitDueIn();
+        const uint64_t until = (due < start - now) ? now + due : start;
+        const uint64_t ms = (until - now) * 1000u / hz;
         if (ms > 1) SDL_Delay((uint32_t)(ms - 1));
+        else if (due == 0) SR_CheckTimer();
     }
     shown = retrace_index(now);
     Game_DosRequestPresent();
