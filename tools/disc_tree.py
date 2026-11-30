@@ -24,7 +24,10 @@
 
 # The game's disc, unpacked and patched, run from the game repository's root:
 #
-#     disc_tree.py OUT_DIR [--cfg game/distrib.cfg] [--cue CUE]
+#     disc_tree.py OUT_DIR [--cfg game/distrib.cfg] [--cue CUE] [--build build]
+#
+# --build is the build directory of the cfg's disc (its cd/ and disc-image), as in
+# distrib_cd.py.
 #
 # OUT_DIR is the disc as the build and the port's launchers see it, made from
 # the files the game's repository names, so nobody edits it by hand:
@@ -71,6 +74,7 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import distrib_cd  # noqa: E402
 from distrib_cd import Copy, ImageTree, disc_cue, fail, read_cfg  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'image'))
 from cdimage import Image, parse_cue  # noqa: E402
@@ -254,7 +258,9 @@ def main():
     parser.add_argument('out', help='the directory to make; rebuilt when its inputs changed')
     parser.add_argument('--cfg', default=os.path.join('game', 'distrib.cfg'))
     parser.add_argument('--cue', help="the disc's cue sheet (default: the one of image= of the cfg, build/cd/)")
+    parser.add_argument('--build', default='build', help="the cfg's build directory: its cd/, disc-image")
     args = parser.parse_args()
+    distrib_cd.BUILD_DIR = args.build
 
     root = os.getcwd()
     cfg = read_cfg(args.cfg)

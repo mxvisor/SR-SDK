@@ -24,7 +24,11 @@
 # A distrib copy of a game's disc, run from the game repository's root:
 #
 #     distrib_cd.py OUT_DIR [--cfg game/distrib.cfg] [--cue CUE]
-#                    [--audio flac|wav|ogg] [--quality Q]
+#                    [--audio flac|wav|ogg] [--quality Q] [--build build]
+#
+# --build is the build directory of the cfg's disc, where build/cd, build/disc and
+# build/disc-image below are (build/target-<name>/ for a target with a disc of its
+# own, scons/game.py).
 #
 # The game directory of a distrib copy, OUT_DIR, which must not exist yet: the
 # directory the game's own installer makes in its fullest install, with the
@@ -115,9 +119,15 @@ def fail(message) -> NoReturn:
     sys.exit('distrib_cd: ' + message)
 
 
-# the disc image `scons image=` chose instead of image= of the cfg (scons/game.py),
-# relative to the repository's root, the current directory
-DISC_IMAGE_CHOICE = os.path.join('build', 'disc-image')
+# the build directory of the cfg's disc (--build): build/, or build/target-<name>/
+# for a target with a disc of its own (scons/game.py OWN_DISC), relative to the
+# repository's root, the current directory
+BUILD_DIR = 'build'
+
+
+def disc_image_choice():
+    """The disc image `scons image=` chose instead of image= of the cfg (scons/game.py)."""
+    return os.path.join(BUILD_DIR, 'disc-image')
 
 
 def read_cfg(path):
@@ -129,8 +139,8 @@ def read_cfg(path):
             if line:
                 key, value = line.split('=', 1)
                 cfg[key.strip()] = value.strip()
-    if 'image' in cfg and os.path.isfile(DISC_IMAGE_CHOICE):
-        with open(DISC_IMAGE_CHOICE, 'rt') as stream:
+    if 'image' in cfg and os.path.isfile(disc_image_choice()):
+        with open(disc_image_choice(), 'rt') as stream:
             chosen = stream.read().strip()
         if chosen:
             cfg['image'] = chosen
@@ -158,7 +168,7 @@ def disc_cue(root, cfg, cfg_name):
     image = os.path.join(root, cfg['image'])
     if not os.path.isfile(image):
         fail('no such disc image: %s' % image)
-    out_dir = os.path.join(root, 'build', 'cd')
+    out_dir = os.path.join(root, BUILD_DIR, 'cd')
     name = os.path.splitext(os.path.basename(image))[0]
     cue = os.path.join(out_dir, name + '.cue')
     if os.path.isfile(cue):
@@ -288,7 +298,10 @@ def main():
     parser.add_argument('--cue', help="the disc's cue sheet (default: the one of image= of the cfg, build/cd/)")
     parser.add_argument('--audio', choices=('flac', 'wav', 'ogg'))
     parser.add_argument('--quality', help='ogg only: quality -1..10')
+    parser.add_argument('--build', default='build', help="the cfg's build directory: its cd/, disc/, disc-image")
     args = parser.parse_args()
+    global BUILD_DIR
+    BUILD_DIR = args.build
 
     root = os.getcwd()
     cfg = read_cfg(args.cfg)
@@ -329,9 +342,9 @@ def main():
     if floppies or made_disc:
         # the disc with its patch= archives over it and its unpack= archives
         # and expand= files unpacked, not the bare image
-        disc = os.path.join(root, 'build', 'disc')
+        disc = os.path.join(root, BUILD_DIR, 'disc')
         command = [sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'disc_tree.py'),
-                   disc, '--cfg', args.cfg]
+                   disc, '--cfg', args.cfg, '--build', BUILD_DIR]
         if cue_path:
             command += ['--cue', cue_path]
         subprocess.run(command, check=True)

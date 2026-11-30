@@ -30,7 +30,8 @@
 #
 # The defaults are what `make apk` (scons distrib-data) leaves: the data is
 # <build>/distrib/data, the APK <build>/distrib/<dist_name>-android-arm64.apk
-# (dist_name= of game.cfg, default the program's name).
+# (dist_name= of game.cfg, default the program's name); for a target with a disc
+# of its own (game-<name>/distrib.cfg) <build>/target-<name>/distrib/.
 #
 # 1. SDL2 and SDL2_mixer for arm64, by tools/android_sdl.sh, unless there;
 # 2. libmain.so, by scons device=arm64-android (libgameloader.so, which loads it, here);
@@ -119,9 +120,12 @@ def main():
     game_dir = os.path.join(root, 'game' if args.target == 'default' else 'game-' + args.target)
     stage_build = build if args.target == 'default' else os.path.join(build, 'target-' + args.target)
     cfg = read_cfg(os.path.join(game_dir, 'game.cfg'))
-    data = os.path.abspath(args.data or os.path.join(build, 'distrib', 'data'))
+    # a target with a disc of its own (scons/game.py OWN_DISC): its disc and distrib/ are in its build
+    disc_build = stage_build if args.target != 'default' and os.path.isfile(os.path.join(game_dir, 'distrib.cfg')) \
+        else build
+    data = os.path.abspath(args.data or os.path.join(disc_build, 'distrib', 'data'))
     out = os.path.abspath(args.out or os.path.join(
-        build, 'distrib', '%s-android-arm64.apk' % (cfg.get('dist_name') or cfg.get('program') or 'game')))
+        disc_build, 'distrib', '%s-android-arm64.apk' % (cfg.get('dist_name') or cfg.get('program') or 'game')))
     app_id = cfg.get('android_id') or fail('game.cfg has no android_id')
     app_name = cfg.get('android_name') or cfg.get('program') or app_id
     if not os.path.isdir(data):
@@ -257,7 +261,7 @@ def main():
     if cfg.get('icon'):
         # the launcher's icon: the game's own with the port's badge, over SDL's
         run([sys.executable, '-I', os.path.join(SDK_ROOT, 'tools', 'game_icon.py'),
-             '--root', root, '--build', build, cfg['icon'], '--android', res])
+             '--root', root, '--build', disc_build, cfg['icon'], '--android', res])
     game_res =os.path.join(game_dir, 'android', 'res')
     if os.path.isdir(game_res):
         shutil.copytree(game_res, res, dirs_exist_ok=True)

@@ -203,6 +203,16 @@ archive of the main one, `make apk TARGET=<name>` builds the APK of one (its own
 `android_id`; `android_apk.py --target`). The launchers take `--target=<name>`
 (`tools/run_common.sh`), the regression column 10 of `games.tsv`.
 
+A target may also be another release of the game on a disc of its own (say, a CD
+edition beside the floppies): it then has a `game-<name>/distrib.cfg` and, if it
+wants, `game-<name>/release/`. Its disc, cue sheet, `disc-image` choice and
+`build/distrib` (its game directory and its archives) are in
+`build/target-<name>/`; only `build/bin` stays shared. `make disc`,
+`distrib-data`, `distrib` and `release` make those of the targets of `TARGETS`
+that have a disc of their own, and the main one's for the others; the main
+one's archive leaves such a target's program out. The launchers run it on
+`build/target-<name>/distrib/data` and write into `build/target-<name>/run`.
+
 ## What is built
 
 Every build is position-independent (Linux and Android: PIE / `-fPIC`, llasm

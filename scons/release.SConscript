@@ -48,6 +48,10 @@
 # A repository with several targets (targets= of game/game.cfg, game-<name>/):
 # a target other than the main one has only `linux` and `windows`; the main
 # one makes the data and the archive, which holds the programs of all of them.
+# A target with a distrib.cfg of its own (game-<name>/distrib.cfg: another release
+# of the game, on another disc) has all of these, as a game of its own: its disc,
+# data and archives in build/target-<name>/, its release files in
+# game-<name>/release/; the main one's archive leaves it out.
 
 import glob
 import hashlib
@@ -59,14 +63,16 @@ import subprocess
 import sys
 import zipfile
 
-Import('env device CFG ROOT BUILD SDK_ROOT PROGRAM program_nodes TARGET TARGET_PROGRAMS binary_name')
+Import('env device CFG ROOT BUILD SDK_ROOT PROGRAM program_nodes TARGET TARGET_PROGRAMS binary_name '
+       'GAME_DIR OWN_DISC DISTRIB_CFG DISC_BUILD')
 
-DIST = os.path.join(BUILD, 'distrib')
+# a target with a disc of its own (scons/game.py OWN_DISC) has its own build/distrib
+# and release files, in build/target-<name>/ and game-<name>/release
+DIST = os.path.join(DISC_BUILD, 'distrib')
 DIST_NAME = CFG.get('dist_name', PROGRAM)
-DISTRIB_CFG = os.path.join(ROOT, 'game', 'distrib.cfg')
 DISTRIB_DIR = os.path.join(DIST, 'data')
 DISTRIB_STAMP = os.path.join(DIST, 'data.stamp')
-RELEASE_DIR = os.path.join(ROOT, 'game', 'release')
+RELEASE_DIR = os.path.join(GAME_DIR if OWN_DISC else os.path.join(ROOT, 'game'), 'release')
 SDL_DLLS = ('SDL2.dll', 'SDL3.dll', 'SDL2_mixer.dll')    # SDL2.dll is sdl2-compat and loads SDL3.dll
 LINUX_DEVICE = 'arm64-linux' if platform.machine().lower() in ('aarch64', 'arm64') else 'x64-linux'
 WINDOWS_BIN_DIR = os.path.join(BUILD, 'bin', 'x64-windows')
@@ -75,7 +81,7 @@ LINUX_SOS = ('libSDL2_mixer-2.0.so.0', )
 NOTICE_SOURCES = (os.path.join(SDK_ROOT, 'LICENSE'), os.path.join(SDK_ROOT, 'NOTICE.md'))
 NOTICE_NAME = PROGRAM + '-NOTICE.txt'
 SF2_SUBSET = os.path.join(SDK_ROOT, 'tools', 'sf2_subset.py')
-SOUNDFONT_DIR = os.path.join(BUILD, 'soundfont')
+SOUNDFONT_DIR = os.path.join(DISC_BUILD, 'soundfont')
 
 
 def distrib_soundfont():
@@ -132,13 +138,14 @@ if program_nodes is not None and device == LINUX_DEVICE:
 
 # ------------------------------------------------- disc, distrib-data --
 
-if TARGET != 'default':
+if TARGET != 'default' and not OWN_DISC:
     Return()
 
 if os.path.isfile(DISTRIB_CFG):
     def make_disc(target, source, env):
         subprocess.run([sys.executable, '-I', os.path.join(SDK_ROOT, 'tools', 'disc_tree.py'),
-                        os.path.join(BUILD, 'disc')], cwd=ROOT, check=True)
+                        os.path.join(DISC_BUILD, 'disc'), '--cfg', DISTRIB_CFG, '--build', DISC_BUILD],
+                       cwd=ROOT, check=True)
 
     env.Alias('disc', env.AlwaysBuild(env.Command(os.path.join(DIST, 'disc.stamp'),
                                                   DISTRIB_CFG, make_disc)))
@@ -149,7 +156,7 @@ if os.path.isfile(DISTRIB_CFG):
             with open(path, 'rb') as stream:
                 digest.update(stream.read())
         # the disc `scons image=` chose instead of the cfg's (scons/game.py)
-        choice = os.path.join(ROOT, 'build', 'disc-image')
+        choice = os.path.join(DISC_BUILD, 'disc-image')
         if os.path.isfile(choice):
             with open(choice, 'rb') as stream:
                 digest.update(b'image=' + stream.read())
@@ -164,12 +171,12 @@ if os.path.isfile(DISTRIB_CFG):
         for tool in ('python3', 'ffmpeg'):
             if shutil.which(tool) is None:
                 raise Exception('distrib-data: %s not found' % tool)
-        print('==> Distrib data: making %s from the disc of game/distrib.cfg' % DISTRIB_DIR)
+        print('==> Distrib data: making %s from the disc of %s' % (DISTRIB_DIR, os.path.relpath(DISTRIB_CFG, ROOT)))
         shutil.rmtree(DISTRIB_DIR, ignore_errors=True)
-        subprocess.run([sys.executable, os.path.join(SDK_ROOT, 'tools', 'distrib_cd.py'), DISTRIB_DIR],
-                       cwd=ROOT, check=True)
+        subprocess.run([sys.executable, os.path.join(SDK_ROOT, 'tools', 'distrib_cd.py'), DISTRIB_DIR,
+                        '--cfg', DISTRIB_CFG, '--build', DISC_BUILD], cwd=ROOT, check=True)
         with open(str(target[0]), 'wt') as stamp:
-            stamp.write('made from game/distrib.cfg %s\n' % inputs_hash())
+            stamp.write('made from %s %s\n' % (os.path.relpath(DISTRIB_CFG, ROOT), inputs_hash()))
 
     OLD_STAMP = open(DISTRIB_STAMP).read() if os.path.isfile(DISTRIB_STAMP) else ''
     # the stamp stands for the directory: when it is gone, so is the stamp
@@ -177,7 +184,7 @@ if os.path.isfile(DISTRIB_CFG):
         os.remove(DISTRIB_STAMP)
     # made again when the cfg, the tool that reads it or the disc image chosen changes
     # (make_distrib itself skips the work when its stamp says the directory is up to date)
-    _choice = os.path.join(ROOT, 'build', 'disc-image')
+    _choice = os.path.join(DISC_BUILD, 'disc-image')
     env.Alias('distrib-data', env.Command(DISTRIB_STAMP, [DISTRIB_CFG, os.path.join(SDK_ROOT, 'tools', 'distrib_cd.py'),
                                                           SF2_SUBSET,
                                                           env.Value(open(_choice).read() if os.path.isfile(_choice) else '')],

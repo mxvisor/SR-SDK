@@ -100,26 +100,45 @@ def git_version(path):
 # of its own; game/game.cfg lists them (targets=). `scons target=<name>` builds
 # one, target=default (or none) the main one. The disc, the game directory
 # (game/distrib.cfg), build/bin and build/distrib are the repository's, shared by
-# all; the stages up to obj of a target go to build/target-<name>/.
+# all; the stages up to obj of a target go to build/target-<name>/.  A target with
+# a distrib.cfg of its own (game-<name>/distrib.cfg) is another release of the game
+# on a disc of its own: its disc, cue sheet, disc-image choice and build/distrib
+# (its game directory and archives) are in build/target-<name>/ too; build/bin
+# stays shared, and the main target's archive leaves its program out.
 TARGET = ARGUMENTS.get('target', 'default')
 GAME_DIR = os.path.join(ROOT, 'game' if TARGET == 'default' else 'game-' + TARGET)
 if not os.path.isfile(os.path.join(GAME_DIR, 'game.cfg')):
     raise Exception('target=%s: no %s' % (TARGET, os.path.join(GAME_DIR, 'game.cfg')))
 CFG = read_cfg(os.path.join(GAME_DIR, 'game.cfg'))
+OWN_DISC = TARGET != 'default' and os.path.isfile(os.path.join(GAME_DIR, 'distrib.cfg'))
+DISTRIB_CFG = os.path.join(GAME_DIR if OWN_DISC else os.path.join(ROOT, 'game'), 'distrib.cfg')
+
+# BUILD_DIR over the default build/ keeps a cacheable tree off the source disk.
+BUILD = ARGUMENTS.get('BUILD_DIR', os.environ.get('BUILD_DIR', os.path.join(ROOT, 'build')))
+if not os.path.isabs(BUILD):
+    BUILD = os.path.normpath(os.path.join(ROOT, BUILD))
+# the stages host..obj of a target other than the main one (TARGET above)
+STAGE_BUILD = BUILD if TARGET == 'default' else os.path.join(BUILD, 'target-' + TARGET)
+# the disc, its cue sheet, the disc-image choice and build/distrib (OWN_DISC above)
+DISC_BUILD = STAGE_BUILD if OWN_DISC else BUILD
 
 # `scons clean` and `scons distclean` build nothing.  distclean removes the build
 # tree (with SCons's own database) and the run directory.  clean keeps what is
 # unpacked from the disc image (build/disc, its cue sheet in build/cd, the game
 # directory build/distrib/data and its stamp): the rest is made from the sources
 # on any machine, but the tree is also copied to one that has no disc image.
+# So for a target with a disc of its own, in build/target-<name>/.
 KEEP_ON_CLEAN = (('disc',), ('cd',), ('distrib', 'data'), ('distrib', 'data.stamp'), ('disc-image',))
+KEEP_ON_CLEAN += tuple(('target-' + os.path.basename(cfg)[len('game-'):],) + keep
+                       for cfg in sorted(glob.glob(os.path.join(ROOT, 'game-*')))
+                       if os.path.isfile(os.path.join(cfg, 'distrib.cfg')) for keep in KEEP_ON_CLEAN)
 
 # image=<path> builds from another disc image than image= of game/distrib.cfg (the
 # same game in another language: game/recomp/<module>/<variant>/sha256 lists its
 # exe too), and the choice stays in build/disc-image for the next builds and for
 # tools/disc_tree.py and tools/distrib_cd.py; image=default goes back to the cfg's.
 # `clean` keeps it with the unpacked disc, `distclean` forgets it.
-DISC_IMAGE_CHOICE = os.path.join(ROOT, 'build', 'disc-image')
+DISC_IMAGE_CHOICE = os.path.join(DISC_BUILD, 'disc-image')
 if ARGUMENTS.get('image'):
     _image = ARGUMENTS['image']
     if _image == 'default':
@@ -236,12 +255,6 @@ def host_key():
 
 HOST = host_key()
 
-# BUILD_DIR over the default build/ keeps a cacheable tree off the source disk.
-BUILD = ARGUMENTS.get('BUILD_DIR', os.environ.get('BUILD_DIR', os.path.join(ROOT, 'build')))
-if not os.path.isabs(BUILD):
-    BUILD = os.path.normpath(os.path.join(ROOT, BUILD))
-# the stages host..obj of a target other than the main one (TARGET above)
-STAGE_BUILD = BUILD if TARGET == 'default' else os.path.join(BUILD, 'target-' + TARGET)
 # SCons's own database goes into the build tree too, not into the repository
 os.makedirs(STAGE_BUILD, exist_ok=True)
 SConsignFile(os.path.join(STAGE_BUILD, '.sconsign'))
@@ -338,7 +351,8 @@ Stages: host -> input -> recomp -> gen -> obj -> bin -> dist;
 scons stage=<name> stops at that one.
 
 target=<name> builds game-<name>/ (another program of the game, targets= of
-game/game.cfg) instead of game/; its stages up to obj go to build/target-<name>/.
+game/game.cfg) instead of game/; its stages up to obj go to build/target-<name>/,
+and so do its disc and build/distrib when it has a distrib.cfg of its own.
 
 Targets (scons/release.SConscript; the game's Makefile has them as `make <name>`):
   linux          the native binary: build/bin/x64-linux/<program>-x64 (arm64-linux/<program>-arm64)
@@ -631,10 +645,10 @@ def copy_if_newer(source, target):
 def disc_file(name):
     """A file of the game's disc tree, made by tools/disc_tree.py, found
     without regard to case: build/disc/<name>."""
-    disc = os.path.join(BUILD, 'disc')
-    if subprocess.call([sys.executable, '-I', os.path.join(SDK_ROOT, 'tools', 'disc_tree.py'), disc],
-                       cwd=ROOT) != 0:
-        raise Exception('stage 0: cannot make %s from game/distrib.cfg' % disc)
+    disc = os.path.join(DISC_BUILD, 'disc')
+    if subprocess.call([sys.executable, '-I', os.path.join(SDK_ROOT, 'tools', 'disc_tree.py'), disc,
+                        '--cfg', DISTRIB_CFG, '--build', DISC_BUILD], cwd=ROOT) != 0:
+        raise Exception('stage 0: cannot make %s from %s' % (disc, os.path.relpath(DISTRIB_CFG, ROOT)))
     path = disc
     for part in name.split('/'):
         entry = next((e for e in os.listdir(path) if e.lower() == part.lower()), None)
@@ -931,7 +945,7 @@ if want('obj'):
         env.Command(os.path.join(icon_header_dir, 'game_icon.h'),
                     [File(icon_tool), env.Value('icon=' + CFG['icon'])],
                     '"%s" -I "%s" --root "%s" --build "%s" "%s" --header "$TARGET"'
-                    % (sys.executable, icon_tool, ROOT, BUILD, CFG['icon']))
+                    % (sys.executable, icon_tool, ROOT, DISC_BUILD, CFG['icon']))
         env.Append(CPPDEFINES=['GAME_HAVE_ICON'], CPPPATH=[icon_header_dir])
 
     env.Append(CPPPATH=[GAME_DIR] + RUNTIME_DIRS
@@ -1043,7 +1057,7 @@ if want('bin'):
                 os.path.join(icon_dir, 'icon.o'),
                 [File(icon_tool), env.Value('icon=' + CFG['icon'])],
                 ['"%s" -I "%s" --root "%s" --build "%s" "%s" --ico "%s"'
-                 % (sys.executable, icon_tool, ROOT, BUILD, CFG['icon'], os.path.join(icon_dir, 'icon.ico')),
+                 % (sys.executable, icon_tool, ROOT, DISC_BUILD, CFG['icon'], os.path.join(icon_dir, 'icon.ico')),
                  Action(lambda target, source, env: open(os.path.join(icon_dir, 'icon.rc'), 'wt').write(
                      '1 ICON "icon.ico"\n') and None, 'icon.rc'),
                  'cd "%s" && %s -O coff -i icon.rc -o icon.o' % (icon_dir, windres)])
@@ -1064,10 +1078,12 @@ if want('bin'):
 TARGET_PROGRAMS = []
 if TARGET == 'default':
     for name in _keys(CFG, 'targets') if 'targets' in CFG else []:
+        if os.path.isfile(os.path.join(ROOT, 'game-' + name, 'distrib.cfg')):
+            continue    # a disc of its own: its own archive (OWN_DISC above)
         target_cfg = read_cfg(os.path.join(ROOT, 'game-' + name, 'game.cfg'))
         TARGET_PROGRAMS.append(target_cfg.get('program', '-'.join(_keys(target_cfg, 'modules')).lower()))
 
 SConscript(os.path.join(SDK_ROOT, 'scons', 'release.SConscript'),
            exports='env device CFG ROOT BUILD SDK_ROOT PROGRAM program_nodes TARGET TARGET_PROGRAMS '
-                   'binary_name')
+                   'binary_name GAME_DIR OWN_DISC DISTRIB_CFG DISC_BUILD')
 Default(defaults)

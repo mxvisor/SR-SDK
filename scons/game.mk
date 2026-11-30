@@ -44,7 +44,11 @@
 # A repository of several targets (targets= of game/game.cfg, game-<name>/; see
 # scons/game.py): `linux`, `windows` and the stages build every target in turn,
 # or those of TARGETS=<name ...> (default: the main one); `apk` builds the one
-# of TARGET=<name> (default the main one).
+# of TARGET=<name> (default the main one).  A target with a distrib.cfg of its own
+# (another release of the game, on its own disc) has its own `disc`,
+# `distrib-data`, `distrib` and `release` too: they are made for the targets of
+# TARGETS that have one, and for the main one when another target of TARGETS is
+# named (whose data is the main one's).
 
 SCONS ?= scons
 JOBS ?= $(shell nproc)
@@ -57,6 +61,8 @@ comma := ,
 # image=<path>: build from another disc image than game/distrib.cfg's (scons/game.py),
 # remembered in build/disc-image; image=default goes back
 SCONS_IMAGE := $(if $(image),image=$(image))
+# the targets of TARGETS that have a disc of their own, `default` for the others
+DISC_TARGETS = $(sort $(foreach t,$(TARGETS),$(if $(wildcard game-$(t)/distrib.cfg),$(t),default)))
 
 # The targets share build/ (the host tree, build/disc): never two at once, even
 # under `make -j`.  The parallelism is scons's own (JOBS).
@@ -82,14 +88,15 @@ linux windows:
 	set -e; for t in $(TARGETS); do $(SCONS) $(SCONS_IMAGE) -j$(JOBS) target=$$t $@; done
 
 disc distrib-data:
-	$(SCONS) $(SCONS_IMAGE) -j$(JOBS) $@
+	set -e; for t in $(DISC_TARGETS); do $(SCONS) $(SCONS_IMAGE) -j$(JOBS) target=$$t $@; done
 
 distrib: linux windows distrib-data
-	$(SCONS) distrib
+	set -e; for t in $(DISC_TARGETS); do $(SCONS) target=$$t distrib; done
 
 release: linux windows
-	$(SCONS) release
+	set -e; for t in $(DISC_TARGETS); do $(SCONS) target=$$t release; done
 
+apk: TARGETS = $(TARGET)
 apk: distrib-data
 	python3 $(SDK)/tools/android_apk.py -j $(JOBS) --target $(TARGET)
 

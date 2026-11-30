@@ -53,24 +53,31 @@
 #   --keys=SPEC        headless: keys through $<ENVP>_AUTO_KEYS, SPEC = delay_s:Key[~hold_ms][,...]
 #                      (SR-SDK/runtime/core/Game_keys.c)
 #   --target=NAME      a repository of several targets (scons/game.py): the program
-#                      of game-NAME/game.cfg, built with scons target=NAME
+#                      of game-NAME/game.cfg, built with scons target=NAME; a target
+#                      with a disc of its own (game-NAME/distrib.cfg) has its game
+#                      directory and run directory in build/target-NAME/, and its
+#                      data must hold the file of its input_exe=disc:
 #   -- ARG...          everything after is given to the port
 #   --help
 # Environment: <ENVP>_DEVICE, _DATA_DIR (default <repo>/build/distrib/data),
-# _WRITE_ROOT (default <repo>/build/run), _CD_IMAGE (a cue sheet; by default none:
+# _WRITE_ROOT (default <repo>/build/run; both in build/target-NAME/ above), _CD_IMAGE (a cue sheet; by default none:
 # the distrib copy is the disc, e.g. <repo>/build/cd/*.cue is the image), and for
 # Wine _MINGW_BIN and _WINEPREFIX (default ~/.cache/$WINE_NAME; ~/.wine is never used).
 
 _envp() { local v="${ENVP}_$1"; printf '%s' "${!v:-}"; }
 
 _common_init() {
-  DISTRIB_DIR="$(realpath -m "$GAME_REPO/build/distrib/data")"
-  DATA_DIR="$(_envp DATA_DIR)"; : "${DATA_DIR:=$DISTRIB_DIR}"
-  WRITE_ROOT="$(_envp WRITE_ROOT)"; : "${WRITE_ROOT:=$GAME_REPO/build/run}"
+  _data_dirs "$GAME_REPO/build"
   CD_IMAGE="$(_envp CD_IMAGE)"
-  DATA_DIR="$(realpath -m "$DATA_DIR")"
   [ -z "$CD_IMAGE" ] || CD_IMAGE="$(realpath -m "$CD_IMAGE")"
-  HEADLESS=0; BUILD=0; N_SHOTS=4; AUTO_KEYS=""; PORT_ARGS=(); TARGET=""
+  HEADLESS=0; BUILD=0; N_SHOTS=4; AUTO_KEYS=""; PORT_ARGS=(); TARGET=""; MAKE_TARGETS=()
+}
+
+_data_dirs() { # the build directory of the disc: build/, or build/target-NAME/
+  DISTRIB_DIR="$(realpath -m "$1/distrib/data")"
+  DATA_DIR="$(_envp DATA_DIR)"; : "${DATA_DIR:=$DISTRIB_DIR}"
+  WRITE_ROOT="$(_envp WRITE_ROOT)"; : "${WRITE_ROOT:=$1/run}"
+  DATA_DIR="$(realpath -m "$DATA_DIR")"
 }
 
 _parse_args() {
@@ -91,13 +98,18 @@ _parse_args() {
     local cfg="$GAME_REPO/game-$TARGET/game.cfg"
     [ -f "$cfg" ] || { echo "No target $TARGET: $cfg" >&2; exit 1; }
     PROG="$(sed -n 's/^program[ \t]*=[ \t]*//p' "$cfg")"
+    if [ -f "$GAME_REPO/game-$TARGET/distrib.cfg" ]; then
+      _data_dirs "$GAME_REPO/build/target-$TARGET"
+      DATA_MARKER="$(sed -n 's/^input_exe[ \t]*=[ \t]*disc://p' "$cfg")"
+      MAKE_TARGETS=(TARGETS="$TARGET")
+    fi
   fi
 }
 
 _check_data() {
   [ -d "$GAME_REPO/game" ] || { echo "Not a game repository: $GAME_REPO" >&2; exit 1; }
   if [ "$DATA_DIR" = "$DISTRIB_DIR" ] && [ ! -f "$DATA_DIR/$DATA_MARKER" ]; then
-    make -C "$GAME_REPO" distrib-data || exit 1
+    make -C "$GAME_REPO" distrib-data "${MAKE_TARGETS[@]}" || exit 1
   fi
   [ -f "$DATA_DIR/$DATA_MARKER" ] || { echo "Game data not found: $DATA_DIR/$DATA_MARKER (set ${ENVP}_DATA_DIR)" >&2; exit 1; }
 }
