@@ -286,6 +286,7 @@ static void reg_save(void)
 static void set_value(const char *key, const char *name, uint32_t type, const void *data, uint32_t size)
 {
     reg_value *v = find_value(key, name);
+    uint32_t term;
 
     if (v == NULL)
     {
@@ -301,11 +302,15 @@ static void set_value(const char *key, const char *name, uint32_t type, const vo
         v->name = dup_string(name);
         v->data = NULL;
     }
+    /* a string (REG_SZ, REG_EXPAND_SZ) is kept with its terminating zero, as Windows 95 keeps
+     * it: a program may give its length without it (strlen), and read it back as a string */
+    term = ((type == REG_SZ) || (type == 2u /* REG_EXPAND_SZ */)) && ((size == 0) || (((const uint8_t *)data)[size - 1] != 0));
     free(v->data);
-    v->data = (uint8_t *)malloc(size ? size : 1);
+    v->data = (uint8_t *)malloc((size + term != 0) ? size + term : 1);
     if (v->data != NULL && size != 0) memcpy(v->data, data, size);
+    if (v->data != NULL && term) v->data[size] = 0;
     v->type = type;
-    v->size = size;
+    v->size = (v->data != NULL) ? size + term : 0;
     key_create(key);
 }
 

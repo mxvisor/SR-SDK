@@ -61,6 +61,8 @@ void Game_UiWindowPoint(Uint32 window_id, int *x, int *y);
  * rectangle of the frame's aspect, centred (4:3 for every mode on the touch-gamepad
  * builds); Game_GlPresentTexture shows it there */
 void Game_UiPictureRect(int window_w, int window_h, int width, int height, SDL_Rect *rect);
+/* a widescreen mod is on (its wide modes listed): its 16:10 modes are not shown as 4:3 */
+extern int Game_UiWideModes;
 /* the same at the aspect width:height on every build (a picture that says its aspect) */
 void Game_UiAspectRect(int window_w, int window_h, int width, int height, SDL_Rect *rect);
 

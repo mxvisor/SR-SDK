@@ -793,9 +793,64 @@ static const char *additional_item_state(void)
 
 static const Game_OsdItem additional_item = { "More resolutions (next start)", NULL, additional_item_press, additional_item_state, "Display_Additional_Resolutions", NULL, NULL, NULL, NULL };
 
+/* a game's widescreen mod (GAME_WINAPI_WIDESCREEN; Game_hooks.h): with Display_Widescreen=on
+ * (or <GAME>_WIDESCREEN) at the start, the list has the 16:9 and 16:10 modes too, after the others.
+ * The game's own code then draws for them (Winapi_DirectDrawWidescreen) */
+#ifndef GAME_WINAPI_WIDESCREEN
+#define GAME_WINAPI_WIDESCREEN 0
+#endif
+
+extern uint32_t Game_Widescreen;
+
+static const uint16_t wide_modes[][3] = {
+    { 854, 480, 8 }, { 854, 480, 16 }, { 1280, 720, 8 }, { 1280, 720, 16 },
+    { 1280, 800, 8 }, { 1280, 800, 16 }, { 1440, 900, 8 }, { 1440, 900, 16 },
+    { 1600, 900, 8 }, { 1600, 900, 16 }, { 1680, 1050, 8 }, { 1680, 1050, 16 },
+    { 1920, 1080, 8 }, { 1920, 1080, 16 }, { 1920, 1200, 8 }, { 1920, 1200, 16 }
+};
+
+static int widescreen_started = -1;
+
+int Winapi_DirectDrawWidescreen(void)
+{
+    if (!GAME_WINAPI_WIDESCREEN) return 0;
+    if (widescreen_started < 0)
+    {
+        const char *e = getenv(GAME_ENV("WIDESCREEN"));
+
+        widescreen_started = (e != NULL) ? (strcasecmp(e, "on") == 0 || strcmp(e, "1") == 0) : (Game_Widescreen != 0);
+        Game_UiWideModes = widescreen_started;
+    }
+    return widescreen_started;
+}
+
+/* the item "Widescreen (next start)": Display_Widescreen; grey while <GAME>_WIDESCREEN holds it */
+static int widescreen_item_active(void)
+{
+    return getenv(GAME_ENV("WIDESCREEN")) == NULL;
+}
+
+static void widescreen_item_press(void)
+{
+    Game_Widescreen = !Game_Widescreen;
+}
+
+static const char *widescreen_item_state(void)
+{
+    return Game_Widescreen ? "on" : "off";
+}
+
+static const Game_OsdItem widescreen_item = { "Widescreen (next start)", widescreen_item_active, widescreen_item_press, widescreen_item_state, "Display_Widescreen", NULL,
+                                              NULL, NULL, NULL };
+
+#ifndef GAME_WINAPI_ADDITIONAL_RESOLUTIONS
+#define GAME_WINAPI_ADDITIONAL_RESOLUTIONS 0
+#endif
+
 void Winapi_DirectDrawOsdItems(void)
 {
-    Game_OsdAddItem(&additional_item);
+    if (GAME_WINAPI_ADDITIONAL_RESOLUTIONS) Game_OsdAddItem(&additional_item);
+    if (GAME_WINAPI_WIDESCREEN) Game_OsdAddItem(&widescreen_item);
 }
 
 /* Calls the guest callback `BOOL FAR PASCAL cb(LPGUID lpGUID, LPSTR lpDriverDescription,
@@ -1112,25 +1167,32 @@ uint32_t CCALL IDirectDraw_EnumDisplayModes_c(struct IDirectDraw_c *lpThis, uint
 {
     lpThis = DDBase(lpThis);
     struct _ddsurfacedesc *desc;
-    uint32_t i, args[2];
+    uint32_t i, n, args[2];
+    /* the modes of the additional resolutions only with them on, the 16:9 and 16:10 ones with the widescreen mod */
+    uint32_t base = Game_AdditionalResolutions ? (uint32_t)(sizeof(display_modes) / sizeof(display_modes[0])) : ADDITIONAL_MODES;
+    int wide = Winapi_DirectDrawWidescreen();
 
     if ((lpThis == NULL) || (lpEnumModesCallback == NULL)) return DDERR_INVALIDPARAMS;
 
     desc = (struct _ddsurfacedesc *)x86_malloc(sizeof(struct _ddsurfacedesc));
     if (desc == NULL) return DDERR_OUTOFMEMORY;
 
-    for (i = 0; i < sizeof(display_modes) / sizeof(display_modes[0]); i++)
+    for (i = 0, n = 0; ; i++)
     {
-        if ((i >= ADDITIONAL_MODES) && !Game_AdditionalResolutions) break;
+        const uint16_t *mode;
+
+        if (i < base) mode = display_modes[i];
+        else if (wide && (i < base + sizeof(wide_modes) / sizeof(wide_modes[0]))) mode = wide_modes[i - base];
+        else break;
         memset(desc, 0, sizeof(*desc));
         desc->dwSize = sizeof(*desc);
         desc->dwFlags = DDSD_HEIGHT | DDSD_WIDTH | DDSD_PITCH | DDSD_PIXELFORMAT;
-        desc->dwWidth = display_modes[i][0];
-        desc->dwHeight = display_modes[i][1];
-        desc->lPitch = display_modes[i][0] * (display_modes[i][2] >> 3);
+        desc->dwWidth = mode[0];
+        desc->dwHeight = mode[1];
+        desc->lPitch = mode[0] * (mode[2] >> 3);
         desc->ddpfPixelFormat.dwSize = sizeof(ddpixelformat);
-        desc->ddpfPixelFormat.dwRGBBitCount = display_modes[i][2];
-        if (display_modes[i][2] == 8)
+        desc->ddpfPixelFormat.dwRGBBitCount = mode[2];
+        if (mode[2] == 8)
         {
             desc->ddpfPixelFormat.dwFlags = DDPF_PALETTEINDEXED8 | DDPF_RGB;
         }
@@ -1145,10 +1207,11 @@ uint32_t CCALL IDirectDraw_EnumDisplayModes_c(struct IDirectDraw_c *lpThis, uint
         args[0] = GUEST_ADDR(desc);
         args[1] = GUEST_ADDR(lpContext);
         if (Winapi_CallGuest(GUEST_ADDR(lpEnumModesCallback), 2, args) != DDENUMRET_OK) break;
+        n++;
     }
 
     x86_free(desc);
-    fprintf(stderr, "DirectDraw: %u display modes listed\n", (unsigned int)i);
+    fprintf(stderr, "DirectDraw: %u display modes listed\n", (unsigned int)n);
     return DD_OK;
 }
 

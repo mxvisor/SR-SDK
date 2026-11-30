@@ -39,8 +39,8 @@
 #endif
 #include "Game_hooks.h"
 
-#if defined(GAME_WINAPI_ADDITIONAL_RESOLUTIONS) && GAME_WINAPI_ADDITIONAL_RESOLUTIONS
-/* WinApi-ddraw.c: the item of Display_Additional_Resolutions */
+#if (defined(GAME_WINAPI_ADDITIONAL_RESOLUTIONS) && GAME_WINAPI_ADDITIONAL_RESOLUTIONS) || (defined(GAME_WINAPI_WIDESCREEN) && GAME_WINAPI_WIDESCREEN)
+/* WinApi-ddraw.c: the items of Display_Additional_Resolutions and Display_Widescreen */
 #ifdef __cplusplus
 extern "C"
 #endif
@@ -225,7 +225,7 @@ void Game_OsdInit(void)
     Game_WindowOsdItems();
     Game_OsdAddItem(&fps_item);
     Game_OsdAddItem(&cap_item);
-#if defined(GAME_WINAPI_ADDITIONAL_RESOLUTIONS) && GAME_WINAPI_ADDITIONAL_RESOLUTIONS
+#if (defined(GAME_WINAPI_ADDITIONAL_RESOLUTIONS) && GAME_WINAPI_ADDITIONAL_RESOLUTIONS) || (defined(GAME_WINAPI_WIDESCREEN) && GAME_WINAPI_WIDESCREEN)
     Winapi_DirectDrawOsdItems();
 #endif
 #if defined(GAME_GLIDE_3D_RESOLUTION_ITEM) && GAME_GLIDE_3D_RESOLUTION_ITEM

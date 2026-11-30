@@ -354,9 +354,17 @@ static int under_gamescope(void)
 #endif
 }
 
+/* On Android the window is the screen, as under gamescope, and says so: a window
+ * that is not full screen gets from SDL the size of its minimum (the mode's), and a
+ * mode taller than the screen (1600x1200) would make it so, for good, the picture
+ * and the touch buttons then laid out for it and cut at the top */
 static unsigned int fullscreen_flag(void)
 {
+#if defined(__ANDROID__)
+    return SDL_WINDOW_FULLSCREEN_DESKTOP;
+#else
     return (Game_Fullscreen || under_gamescope()) ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0;
+#endif
 }
 
 typedef struct {

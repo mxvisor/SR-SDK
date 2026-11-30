@@ -98,13 +98,20 @@ void Game_UiWindowPoint(Uint32 window_id, int *x, int *y)
     }
 }
 
+int Game_UiWideModes = 0;
+
 void Game_UiPictureRect(int window_w, int window_h, int width, int height, SDL_Rect *rect)
 {
 #if defined(__ANDROID__) && (GAME_WINAPI_TOUCH_GAMEPAD || !defined(GAME_WINAPI))
     /* as DirectDraw's CopyToDisplay: every mode fills a 4:3 display (640x400 is
-     * not 4:3 in pixels) */
-    width = 4;
-    height = 3;
+     * not 4:3 in pixels); a 16:9 one, and with a widescreen mod on a 16:10 one higher
+     * than 480 (Game_UiWideModes), is shown at its own */
+    if (((int64_t)width * 10 <= (int64_t)height * 17) &&
+        !(Game_UiWideModes && (height > 480) && ((int64_t)width * 10 >= (int64_t)height * 16)))
+    {
+        width = 4;
+        height = 3;
+    }
 #endif
     Game_UiAspectRect(window_w, window_h, width, height, rect);
 }

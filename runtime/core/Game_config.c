@@ -235,10 +235,10 @@ static void read_config(void)
             if (!Winapi_Direct3DSetMode(param)) fprintf(stderr, GAME_NAME ": unknown 3D mode: %s\n", param);
         }
 #endif
-#ifdef GAME_GLIDE
+#if defined(GAME_WINAPI) || defined(GAME_GLIDE)
         else if ( strcasecmp(str, "Display_Widescreen") == 0 ) // str equals "Display_Widescreen"
         {
-            // a game's widescreen mod (GAME_GLIDE_WIDESCREEN), from the next start; <GAME>_WIDESCREEN wins
+            // a game's widescreen mod (GAME_GLIDE_WIDESCREEN, GAME_WINAPI_WIDESCREEN), from the next start; <GAME>_WIDESCREEN wins
             read_on_off(param, &Game_Widescreen);
         }
 #endif
