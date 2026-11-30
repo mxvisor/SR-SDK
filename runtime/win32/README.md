@@ -48,7 +48,6 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
 | `GAME_DSOUND_CURSOR_BEHIND_MS` | optional: milliseconds; the play cursor of a DirectSound buffer is that far behind the mixer's, for a game that keeps its mix a fixed, long way ahead of it |
 | `GAME_DSOUND_HARDWARE` | defined: DirectSound answers as a sound card's driver, not the emulation: `GetCaps` has no `DSCAPS_EMULDRIVER`, the write cursor of a buffer is the hardware's (the play cursor and what the next mix takes, not the end of what the game wrote) and `DSSCL_WRITEPRIMARY` lets the game write the primary buffer, played as it is (a driver that keeps its mix a little way past the write cursor) |
 | `GAME_WINAPI_MIDI_TECHNOLOGY` | the `wTechnology` of the one MIDI output device (`midiOutGetDevCapsA`, `WinApi-midi.c`), the synthesizer of `Game_midi.c` with `soundfont.sf2`: by it a game picks its arrangements; default `MOD_SWSYNTH` (7), as Windows' software synthesizer; 2 `MOD_SYNTH`, 4 `MOD_FMSYNTH`, 6 `MOD_WAVETABLE` |
-| `GAME_WINAPI_TIMER_EVENTS` | 1: the callback of `timeSetEvent` runs, from the game's message pump (default 0: it never runs) |
 | `GAME_GUEST_PUMP` | 1: the thread that draws pumps SDL's events (a Win32 game's own thread, a DOS game's flip thread), as on Android (the default there; elsewhere 0: the host's main thread pumps); the host's main thread always reads them |
 | `GAME_EARLY_GL_WINDOW` | defined: the window of Direct3D on OpenGL comes up at the start of the program, not after the game's loading |
 | `GAME_DINPUT_EXCLUSIVE_MOUSE` | defined: the game draws its cursor from DirectInput's deltas: the host pointer is hidden and held in the window from the first click in it until the focus is lost |
@@ -84,5 +83,6 @@ Windows a window's messages reach only the thread that made it; SDL's X11 and Wa
 drivers wait for the server's answer on the connection the event loop pumps). The event
 loop also reads all of SDL's queue: the port's panel takes its own, and what is the
 game's goes as it came to the input queue of the window's thread (`Winapi_RouteEvent`,
-`WinApi-user32.c`), where the ticks of `timeSetEvent` go too; the message pump of that
-thread makes window messages of them and waits on the queue's condition variable.
+`WinApi-user32.c`); the message pump of that thread makes window messages of them and
+waits on the queue's condition variable. The callback of `timeSetEvent` runs on a guest
+thread of its own (`WinApi-winmm.c`), as Windows runs it on the multimedia timer's thread.

@@ -36,6 +36,7 @@
 #include "Game_vfs.h"
 #include "Game_pad.h"
 #include "WinApi-user32.h"
+#include "WinApi-guest.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -66,12 +67,15 @@ unsigned int CCALL Winapi_GetTicks(void);
 
 /* Multimedia timer support.
  *
- * The recompiled guest calls timeSetEvent() from its main thread and expects a
- * stdcall TIMECALLBACK to be invoked periodically (fuEvent == TIME_PERIODIC) or
- * once (fuEvent == TIME_ONESHOT).  That callback must run on the guest CPU
- * thread, so the SDL timer only posts a SDL_USEREVENT (code 6); the window
- * message path (translate_event() in WinApi-user32.c) dispatches it through
- * Winapi_CallGuest().  Only one timer is used by the game. */
+ * The guest calls timeSetEvent() and expects its stdcall TIMECALLBACK to be
+ * called every period (fuEvent TIME_PERIODIC) or once (TIME_ONESHOT).  Windows
+ * calls it on the thread of the multimedia timer, not on the game's: a game may
+ * wait for its timer's ticks in a loop that reads no message, or guard what the
+ * callback does with a critical section of its own.  So here too: the SDL timer
+ * wakes a guest thread of its own ("mmtimer", its own guest CPU in
+ * Winapi_CallGuest), which makes the call.  Fires that come while the callback
+ * still runs make one call, as a late tick of Windows' timer does.  Only one
+ * timer is used by a game. */
 
 struct winapi_timer {
     SDL_TimerID sdl_id;
@@ -79,9 +83,11 @@ struct winapi_timer {
     uint32_t interval;
     uint32_t event;
     void *user;
+    int armed;          /* 0 after timeKillEvent: a fire already posted makes no call */
 };
 
-static struct winapi_timer winapi_timer_ = { 0, NULL, 0, 0, NULL };
+static struct winapi_timer winapi_timer_ = { 0, NULL, 0, 0, NULL, 0 };
+static SDL_sem *timer_fires;
 
 /* WINAPI_TIMER_LOG=1 logs the timer calls */
 static int timer_log(void)
@@ -92,26 +98,50 @@ static int timer_log(void)
     return on;
 }
 
-#ifdef __cplusplus
-extern "C"
-#endif
-void Winapi_InputPut(const SDL_Event *event);
+static int SDLCALL timer_thread_main(void *data)
+{
+    (void)data;
+    for (;;)
+    {
+        uint32_t args[5];
+
+        SDL_SemWait(timer_fires);
+        if (!__atomic_load_n(&winapi_timer_.armed, __ATOMIC_ACQUIRE)) continue;
+        args[0] = 1;    /* the id timeSetEvent returned to the game */
+        args[1] = 0;
+        args[2] = (uint32_t)(uintptr_t)winapi_timer_.user;
+        args[3] = 0;
+        args[4] = 0;
+        Winapi_CallGuest(GAME_PTR_TO_GUEST32(winapi_timer_.callback), 5, args);
+    }
+    return 0;
+}
+
+static int timer_thread_start(void)
+{
+    SDL_Thread *thread;
+
+    if (timer_fires != NULL) return 1;
+    timer_fires = SDL_CreateSemaphore(0);
+    if (timer_fires == NULL) return 0;
+    thread = SDL_CreateThread(timer_thread_main, "mmtimer", NULL);
+    if (thread == NULL)
+    {
+        SDL_DestroySemaphore(timer_fires);
+        timer_fires = NULL;
+        return 0;
+    }
+    SDL_DetachThread(thread);
+    return 1;
+}
 
 static uint32_t SDLCALL winapi_timer_callback(uint32_t interval, void *userdata)
 {
     struct winapi_timer *timer = (struct winapi_timer *)userdata;
-    SDL_Event event;
     static unsigned fired;
 
     if (timer_log() && (fired++ < 5)) eprintf("timer fires: proc %p\n", timer->callback);
-
-    SDL_zero(event);
-    event.type = SDL_USEREVENT;
-    event.user.code = EC_WINAPI_TIMER;
-    event.user.data1 = (void *)(uintptr_t)GAME_PTR_TO_GUEST32(timer->callback);
-    event.user.data2 = timer->user;
-    /* straight into the input queue of the window's thread (WinApi-user32.c) */
-    Winapi_InputPut(&event);
+    if (SDL_SemValue(timer_fires) == 0) SDL_SemPost(timer_fires);
 
     return (timer->event & TIME_PERIODIC) ? interval : 0;
 }
@@ -146,15 +176,18 @@ uint32_t CCALL timeSetEvent_c(uint32_t delay, uint32_t resolution,
 {
     (void)resolution;
 
+    if (!timer_thread_start()) return 0;
     winapi_timer_.callback = lpTimeProc;
     winapi_timer_.user = dwUser;
     winapi_timer_.interval = delay ? delay : 1;
     winapi_timer_.event = fuEvent;
+    __atomic_store_n(&winapi_timer_.armed, 1, __ATOMIC_RELEASE);
 
     winapi_timer_.sdl_id = SDL_AddTimer(winapi_timer_.interval, winapi_timer_callback, &winapi_timer_);
     if (timer_log()) eprintf("timeSetEvent: delay %u proc %p event %u -> %u\n", delay, lpTimeProc, fuEvent, (unsigned)winapi_timer_.sdl_id);
     if (!winapi_timer_.sdl_id)
     {
+        __atomic_store_n(&winapi_timer_.armed, 0, __ATOMIC_RELEASE);
         return 0;
     }
 
@@ -166,6 +199,7 @@ uint32_t CCALL timeSetEvent_c(uint32_t delay, uint32_t resolution,
 uint32_t CCALL timeKillEvent_c(uint32_t id)
 {
     if (timer_log()) eprintf("timeKillEvent: id %u (sdl %u)\n", id, (unsigned)winapi_timer_.sdl_id);
+    __atomic_store_n(&winapi_timer_.armed, 0, __ATOMIC_RELEASE);
 
     if (winapi_timer_.sdl_id)
     {

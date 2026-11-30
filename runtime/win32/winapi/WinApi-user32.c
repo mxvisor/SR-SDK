@@ -70,11 +70,6 @@
 #ifndef GAME_WINAPI_ACTIVATE_APP_ON_IDLE
 #define GAME_WINAPI_ACTIVATE_APP_ON_IDLE 0
 #endif
-/* GAME_WINAPI_TIMER_EVENTS 1: the callback of timeSetEvent runs, from the game's message
- * pump (default 0: a game that sets a timer never hears from it) */
-#ifndef GAME_WINAPI_TIMER_EVENTS
-#define GAME_WINAPI_TIMER_EVENTS 0
-#endif
 /* GAME_WINAPI_WINDOW_MESSAGES 1: the game's message loop looks at the window of a message:
  * input messages carry the window's handle, and PostMessageA delivers the WM_USER range to it
  * (default 0: a handle of zero, and the post fails: the games of SR post these for nothing) */
@@ -1131,13 +1126,6 @@ static int find_event(SDL_Event *event, int remove, int wait)
 
         case SDL_USEREVENT:
             // user events
-#if GAME_WINAPI_TIMER_EVENTS
-            if (event->user.code == EC_WINAPI_TIMER)
-            {
-                keep_event = 1;
-            }
-            else
-#endif
             if (((event->user.code >= 0) && (event->user.code <= 3)) || (event->user.code == EC_WINAPI_MIDI))
             {
                 keep_event = 1;
@@ -1871,21 +1859,6 @@ static void translate_event(lpmsg lpMsg, SDL_Event *event, int remove)
         case 2:
         case 3:
             lpMsg->message = WM_APP + event->user.code - 2;
-            break;
-        case EC_WINAPI_TIMER:
-            /* Timer callback: data1 = guest function address, data2 = dwUser of timeSetEvent.
-               The callback is a stdcall TIMECALLBACK taking 5 arguments. */
-            if (event->user.data1)
-            {
-                uint32_t args[5];
-
-                args[0] = 1; /* the id timeSetEvent returned to the game */
-                args[1] = 0;
-                args[2] = (uint32_t)(uintptr_t)event->user.data2;
-                args[3] = 0;
-                args[4] = 0;
-                Winapi_CallGuest((uint32_t)(uintptr_t)event->user.data1, 5, args);
-            }
             break;
         case EC_WINAPI_MIDI:
             /* a MIDI stream's callback (WinApi-midi.c): data1 = the guest function */
