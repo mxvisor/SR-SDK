@@ -259,7 +259,9 @@ def main():
     root = os.getcwd()
     cfg = read_cfg(args.cfg)
     floppies = [os.path.join(root, image) for image in read_floppies(args.cfg)]
-    floppy_tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'floppy.py')
+    image_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'image')
+    floppy_tool = [os.path.join(image_dir, name)
+                   for name in ('image.py', 'floppy.py', 'fat12.py', 'huf.py', 'finstall.py', 'lha.py')]
     patches = [(os.path.join(root, archive), inner) for archive, inner in read_patches(args.cfg)]
     for archive, _ in patches:
         if not os.path.isfile(archive):
@@ -267,7 +269,7 @@ def main():
     unpacks = read_unpacks(args.cfg)
     expands = read_expands(args.cfg)
     if floppies:
-        # the floppy set is the disc: the installer's files, unpacked by floppy.py
+        # the floppy set is the disc: the installer's files, unpacked by image/image.py floppy
         missing = [image for image in floppies if not os.path.isfile(image)]
         if missing and os.path.isfile(os.path.join(args.out, STAMP)):
             print('disc: no floppy %s, %s is used as it is' % (missing[0], args.out))
@@ -275,7 +277,7 @@ def main():
         if missing:
             fail('no such floppy image: %s' % missing[0])
         image_file = ' '.join(floppies)
-        stamp = stamp_of(floppies + [floppy_tool] + [a + '|' + i for a, i in patches]
+        stamp = stamp_of(floppies + floppy_tool + [a + '|' + i for a, i in patches]
                          + ['unpack|' + a + '|' + d for a, d in unpacks] + ['expand|' + w for w in expands])
         stamp_file = os.path.join(args.out, STAMP)
         if os.path.isfile(stamp_file) and open(stamp_file).read().strip() == stamp:
@@ -284,7 +286,7 @@ def main():
         if os.path.exists(args.out):
             shutil.rmtree(args.out)
         os.makedirs(args.out)
-        if subprocess.run([sys.executable, '-I', floppy_tool, args.out] + floppies).returncode:
+        if subprocess.run([sys.executable, '-I', floppy_tool[0], 'floppy', args.out] + floppies).returncode:
             fail('cannot unpack the floppy images')
         print('disc: from %d floppy images' % len(floppies))
     else:

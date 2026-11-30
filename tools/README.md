@@ -11,7 +11,6 @@
 | `image/` | disc images and installers: `image.py` and its format modules ([below](#disc-images)) |
 | `disc_tree.py` | the game's disc, unpacked and patched (`build/disc`) |
 | `distrib_cd.py` | a distrib copy of a game's disc, the game directory (`game/distrib.cfg`; [below](#the-game-directory)) |
-| `floppy.py` | a game's floppy images and its installer's archives on them (`floppy=`) |
 | `sf2_subset.py` | a SoundFont cut to some presets: the MIDI bank of a game (`soundfont=`) |
 | `game_icon.py` | the port's icon from the game's own (`icon=`) |
 | `font_cyrillic.py` | the Cyrillic letters of the OSD font (`runtime/core/Game_font_cyr.h`) |
@@ -81,8 +80,11 @@ Alcohol 120% `.mds`/`.mdf` (a cue sheet that points at the `.mdf`), a CloneCD
 a raw `.bin` or an `.iso`. `--iso` also writes the data track as an ISO, `--extract` copies
 its files. It writes only the files it names, and deletes nothing.
 `image.py installer FILE OUT_DIR` unpacks an InstallShield 3 `.z` installer or
-a Wise setup program (the game directory, `%MAINDIR%`). The format modules
-(`nrg.py`, `mds.py`, `ccd.py`, `rawbin.py`, `installshield.py`, `wise.py`) share
+a Wise setup program (the game directory, `%MAINDIR%`). `image.py floppy OUT_DIR IMAGE...` makes the game
+directory from a DOS installer's FAT12 floppies (`floppy=`): their HUF archives, or an F Install archive cut
+into `DISK1`, `DISK2`, ..., or LHA archives (with 7z). The format modules
+(`nrg.py`, `mds.py`, `ccd.py`, `rawbin.py`, `installshield.py`, `wise.py`, `szdd.py`, `fat12.py`, `huf.py`,
+`finstall.py`, `lha.py`; `floppy.py` is the set of floppies) share
 `cdimage.py` with `distrib_cd.py`.
 
 ## Android

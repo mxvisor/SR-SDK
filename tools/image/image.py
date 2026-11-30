@@ -27,6 +27,7 @@
 #                         [--iso] [--extract DIR]
 #     image.py installer FILE.z OUT_DIR       (-l: list only)
 #     image.py expand FILE... [-o OUT_FILE]
+#     image.py floppy OUT_DIR IMAGE...
 #
 # disc: IMAGE is .nrg (Nero), .mds (Alcohol 120%; its .mdf is taken from next
 # to it), .ccd (CloneCD; its .img is taken from next to it), .bin or .iso
@@ -58,8 +59,13 @@
 # header that says nothing (installers often leave it 0) falls back to the
 # usual DOS completions (DL_ -> DLL), and when that does not say either,
 # give the name: expand SETUP.IN_ -o SETUP.INF.
+#
+# floppy: make OUT_DIR (deleted first) the game directory a DOS installer makes
+# from its FAT12 floppy images, given in order: their HUF archives, or an
+# F Install archive cut into DISK1, DISK2, ..., or LHA archives (see floppy.py).
 import argparse
 import os
+import shutil
 import struct
 import sys
 
@@ -67,6 +73,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ccd              # noqa: E402
 import cdimage          # noqa: E402
+import floppy           # noqa: E402
 import installshield    # noqa: E402
 import mds              # noqa: E402
 import nrg              # noqa: E402
@@ -140,6 +147,20 @@ def cmd_expand(args):
     return 0
 
 
+def cmd_floppy(args):
+    for image in args.images:
+        if not os.path.isfile(image):
+            cdimage.fail('no such floppy image: %s' % image)
+    if os.path.exists(args.out):
+        shutil.rmtree(args.out)
+    os.makedirs(args.out)
+    try:
+        floppy.unpack(args.images, args.out)
+    except ValueError as error:
+        cdimage.fail('floppy: %s' % error)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description='disc images and installers of a game')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -160,6 +181,10 @@ def main():
     exp.add_argument('files', nargs='+', metavar='FILE')
     exp.add_argument('-o', '--out', help='the output file (a single FILE only; default: the original name beside it)')
     exp.set_defaults(func=cmd_expand)
+    flp = sub.add_parser('floppy', help="unpack a DOS installer's floppy images")
+    flp.add_argument('out', help='the directory to make')
+    flp.add_argument('images', nargs='+', metavar='IMAGE', help='the FAT12 floppy images, in order')
+    flp.set_defaults(func=cmd_floppy)
     args = parser.parse_args()
     return args.func(args)
 

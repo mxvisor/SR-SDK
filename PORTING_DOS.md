@@ -15,9 +15,9 @@ table places it (the first object of a Watcom LE usually at 10000h).
 ## 1. The original's files
 
 - The game comes on a CD image (`image=` of `game/distrib.cfg`, unpacked by `tools/image/image.py`)
-  or on floppies (`floppy=`: FAT12 images unpacked by `tools/floppy.py`, which knows the HUF
-  archives and the F Install archive cut into `DISK1`, `DISK2`, ...). An installer the SDK does not
-  know gets an unpacker in `tools/image/` or `floppy.py`, not a script of the game: the next game of
+  or on floppies (`floppy=`: FAT12 images unpacked by `tools/image/image.py floppy`, which knows the HUF
+  archives, the F Install archive cut into `DISK1`, `DISK2`, ... and LHA archives). An installer the SDK does not
+  know gets an unpacker in `tools/image/`, not a script of the game: the next game of
   the same publisher has it too.
 - Several releases of a game differ in the executable (a patch, another language, a copy-protection
   variant). Choose one and keep its sha256 (`game/recomp/<module>/<variant>/sha256`); the port is of

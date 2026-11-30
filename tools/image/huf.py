@@ -1,4 +1,3 @@
-#! /usr/bin/env python3
 #
 #  Copyright (C) 2026 mxvisor
 #
@@ -21,39 +20,15 @@
 #  SOFTWARE.
 #
 
-# A set of DOS floppy images and the HUF archives on them, as the game's
-# installer leaves the game directory:
-#
-#     floppy.py OUT_DIR IMAGE...
-#
-# The images are FAT12 floppies.  Every *.HUF archive is unpacked in the
-# alphabetical order of their names, whatever the disk and directory order is
-# (the installer keeps a list of them and appends the type-5 entries to the file
-# the preceding type-1 entry made).  The result is written to OUT_DIR: the files
-# of the archives at their paths.  Nothing is mounted.  What else the installer
-# writes (a batch file, empty directories) is the game's: extra_files= and
-# empty_dirs= of its distrib.cfg (distrib_cd.py).
-#
-# A set with no HUF archive may hold one archive of another installer, cut into
-# the files DISK1, DISK2, ... of the disks' roots (one on each disk): their
-# concatenation is unpacked when it is a known one.
-#
-# HUF: a sequence of entries while the 16-bit flag is 1 or 5, each an unsigned
-# 32-bit length and a NUL-terminated DOS path, then 00 00 and the data.  Every
-# entry's data is an unsigned 32-bit original size followed by an LZHUF stream
-# (N_CHAR 314, T 627, THRESHOLD 2, F 60, a 4096-byte ring) that unpacks to that
-# size.  A type-1 entry starts a new file, a type-5 entry appends to the last
-# type-1 file (say, a game's alternate graphics and palettes).
-#
-# "F Install ver 1": the 16 bytes 03 "F Install ver 1", an unsigned 16-bit
-# count, then for each file an unsigned 32-bit offset and size (from the
-# archive's start), its 12-byte name (NUL-padded) and 4 zero bytes; the files
-# are stored, not packed.
-import argparse
-import re
-import os
+"""HUF: the archives of a DOS installer, the *.HUF files on a game's floppies.
+
+An archive is a sequence of entries while the 16-bit flag is 1 or 5, each an
+unsigned 32-bit length and a NUL-terminated DOS path, then 00 00 and the data.
+Every entry's data is an unsigned 32-bit original size followed by an LZHUF
+stream (N_CHAR 314, T 627, THRESHOLD 2, F 60, a 4096-byte ring) that unpacks to
+that size.  A type-1 entry starts a new file, a type-5 entry appends to the last
+type-1 file (say, a game's alternate graphics and palettes)."""
 import struct
-import sys
 
 THRESHOLD = 2
 F = 60
@@ -276,8 +251,7 @@ class LZHUF:
                     r = (r + 1) & (N - 1)
         return bytes(out)
 
-
-def huf_entries(data):
+def entries(data):
     """The (flag, name, unpacked_data) entries of a HUF archive, in file order."""
     off = 0
     entries = []
@@ -311,159 +285,3 @@ def huf_entries(data):
         out.append((flag, name, unpacked))
     return out
 
-
-def fat_files(image):
-    """The files of a FAT12 image: [(name, data)]."""
-    with open(image, 'rb') as stream:
-        disk = stream.read()
-    if disk[510:512] != b'\x55\xaa':
-        raise ValueError('%s: no FAT boot sector' % image)
-    bps = struct.unpack_from('<H', disk, 11)[0]
-    spc = disk[13]
-    reserved = struct.unpack_from('<H', disk, 14)[0]
-    fats = disk[16]
-    root_entries = struct.unpack_from('<H', disk, 17)[0]
-    total = struct.unpack_from('<H', disk, 19)[0] or struct.unpack_from('<I', disk, 32)[0]
-    fat_size = struct.unpack_from('<H', disk, 22)[0] or struct.unpack_from('<I', disk, 36)[0]
-    root_sectors = (root_entries * 32 + bps - 1) // bps
-    root_off = (reserved + fats * fat_size) * bps
-    data_off = root_off + root_sectors * bps
-    clusters = (total - (reserved + fats * fat_size + root_sectors)) // spc
-    if clusters >= 4085:
-        raise ValueError('%s: not a FAT12 image' % image)
-    fat_off = reserved * bps
-    fat = disk[fat_off:fat_off + fat_size * bps]
-
-    def entry(n):
-        i = n + n // 2
-        value = fat[i] | (fat[i + 1] << 8)
-        return value >> 4 if n & 1 else value & 0xfff
-
-    def chain(start):
-        n = start
-        seen = set()
-        while 2 <= n < 0xff8:
-            if n in seen:
-                raise ValueError('%s: cluster loop' % image)
-            seen.add(n)
-            yield n
-            n = entry(n)
-
-    def file_data(start, size):
-        return b''.join(disk[data_off + (n - 2) * spc * bps:
-                              data_off + (n - 1) * spc * bps] for n in chain(start))[:size]
-
-    files = []
-
-    def directory(off, size, prefix):
-        for pos in range(off, off + size, 32):
-            item = disk[pos:pos + 32]
-            if len(item) < 32 or item[0] == 0:
-                break
-            if item[0] == 0xe5 or item[11] & 0x0f == 0x0f or item[11] & 0x08:
-                continue
-            name = item[:8].decode('latin1').rstrip()
-            ext = item[8:11].decode('latin1').rstrip()
-            name = name + ('.' + ext if ext else '')
-            if name in ('.', '..'):
-                continue
-            cluster = struct.unpack_from('<H', item, 26)[0]
-            length = struct.unpack_from('<I', item, 28)[0]
-            if item[11] & 0x10:
-                directory(data_off + (cluster - 2) * spc * bps, spc * bps, prefix + name + '/')
-            else:
-                files.append((prefix + name, file_data(cluster, length)))
-
-    directory(root_off, root_entries * 32, '')
-    return files
-
-
-FINSTALL = b'\x03F Install ver 1'
-
-
-def finstall_entries(data):
-    """The (name, data) of the files of an "F Install ver 1" archive."""
-    count = struct.unpack_from('<H', data, len(FINSTALL))[0]
-    out = []
-    for index in range(count):
-        entry = len(FINSTALL) + 2 + 24 * index
-        offset, size = struct.unpack_from('<II', data, entry)
-        name = data[entry + 8:entry + 20].split(b'\0')[0].decode('latin1')
-        if not name or offset + size > len(data):
-            raise ValueError('bad F Install entry %d' % index)
-        out.append((name, data[offset:offset + size]))
-    return out
-
-
-def split_archive(images):
-    """The archive cut into DISK1, DISK2, ... of the roots, joined; b'' when there is none."""
-    parts = {}
-    for image in images:
-        for name, data in fat_files(image):
-            match = re.match(r'DISK(\d+)$', name.upper())
-            if match:
-                parts[int(match.group(1))] = data
-    if not parts or sorted(parts) != list(range(1, len(parts) + 1)):
-        return b''
-    return b''.join(parts[number] for number in sorted(parts))
-
-
-def unpack(images, out):
-    archives = []
-    for image in images:
-        for name, data in fat_files(image):
-            if name.upper().endswith('.HUF'):
-                archives.append((name, data))
-    archives.sort(key=lambda item: item[0].upper())
-    files = {}
-    if not archives:
-        joined = split_archive(images)
-        if not joined.startswith(FINSTALL):
-            raise ValueError('no HUF archive and no known archive in DISK1, DISK2, ...')
-        for name, data in finstall_entries(joined):
-            if '/' in name or '\\' in name or name in ('.', '..'):
-                raise ValueError('bad path %s' % name)
-            files[name.upper()] = data
-        print('floppy: F Install archive of %d disks' % len(images))
-    current = None
-    for name, data in archives:
-        for flag, path, unpacked in huf_entries(data):
-            path = path.replace('\\', '/').upper()
-            if path.startswith('/') or '..' in path.split('/'):
-                raise ValueError('%s: bad path %s' % (name, path))
-            if flag == 1:
-                current = path
-                files[current] = bytearray(unpacked)
-            else:
-                if current is None:
-                    raise ValueError('%s: append without a file' % name)
-                files[current].extend(unpacked)
-        print('floppy: %s' % name)
-    for path, data in files.items():
-        target = os.path.join(out, *path.split('/'))
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target, 'wb') as stream:
-            stream.write(data)
-    print('floppy: %d files, %.1f MB' % (len(files), sum(len(data) for data in files.values()) / 1e6))
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Unpacks a game's floppy images and the installer's archives on them.")
-    parser.add_argument('out', help='the directory to make')
-    parser.add_argument('images', nargs='+', help='the FAT12 floppy images')
-    args = parser.parse_args()
-    for image in args.images:
-        if not os.path.isfile(image):
-            sys.exit('floppy: no such image: %s' % image)
-    if os.path.exists(args.out):
-        import shutil
-        shutil.rmtree(args.out)
-    os.makedirs(args.out)
-    try:
-        unpack(args.images, args.out)
-    except Exception as error:
-        sys.exit('floppy: %s' % error)
-
-
-if __name__ == '__main__':
-    main()

@@ -65,8 +65,8 @@
 #                                      (build/disc-image says which)
 #     floppy=<images>                  a game on floppies instead: the FAT12 images
 #                                      in order, their HUF archives (or an F Install
-#                                      archive cut into DISK1, DISK2, ...) unpacked
-#                                      as the installer does (floppy.py) into build/disc,
+#                                      archive cut into DISK1, DISK2, ..., or LHA) unpacked
+#                                      as the installer does (image/image.py floppy) into build/disc,
 #                                      the disc of the copy; no audio tracks
 #     patch=<archive>[ <dir>]          archives over the disc, in order: the
 #                                      copy is taken from disc_tree.py's
