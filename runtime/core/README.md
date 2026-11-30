@@ -65,7 +65,8 @@ as the root's are, so a file includes them by name.
   button with the key `TOUCHGAMEPAD_MOUSE_RIGHT` is held, a touch on the picture is the right
   button of the DOS mouse where the finger is, until it is lifted;
 - `Game_gyro.c`, `.h`: the host's gyroscope (a phone, a tablet) as the pointer, the mod
-  `Gyro_Mouse=on` with `Gyro_Mouse_Speed=1..9` (5: the picture's width in a turn of 38 degrees);
+  `Gyro_Mouse=on` with `Gyro_Mouse_Speed=1..9` (5: the picture's width in a turn of 38 degrees;
+  `GAME_GYRO_INVERT` of `Game_hooks.h` inverts the motion: 1 across, 2 up and down, 3 both);
   opened on the thread that pumps the events, only while the mod is on, and closed there before
   that thread ends (`Game_GyroQuit`: on Android its events come through that thread's looper).
   The INT 33h driver of `runtime/dos` then keeps its own position, which turning the device moves; a touch away from the

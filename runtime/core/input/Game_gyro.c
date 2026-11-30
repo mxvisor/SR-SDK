@@ -704,6 +704,12 @@ void Game_GyroTake(double *dx, double *dy)
     *dx = gyro_abs_x;
     *dy = gyro_abs_y;
     SDL_AtomicUnlock(&gyro_lock);
+#if defined(GAME_GYRO_INVERT)
+    /* a game that turns by the pointer's way from the centre may turn the
+     * other way than the device: 1 inverts across, 2 up and down */
+    if (GAME_GYRO_INVERT & 1) *dx = -*dx;
+    if (GAME_GYRO_INVERT & 2) *dy = -*dy;
+#endif
 }
 
 /* the panel's items: the mod, and its speed */
