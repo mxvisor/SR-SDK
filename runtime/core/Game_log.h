@@ -35,7 +35,11 @@
  * the process; on Linux and Android it is a signal (SEGV, BUS, ILL, FPE) with
  * the registers, the module and offset of the code, and on Android also
  * crash-native.txt in Android/data/<package>/files/.  Elsewhere the other
- * three do nothing. */
+ * three do nothing.  Game_ThreadDump (Linux and Android) writes to stderr where
+ * each thread of the process is: its name, state and CPU time, the code it runs
+ * and its callers (module and offset), and the guest's registers and stack of a
+ * thread that runs the guest; on Android the panel of the port calls it when it
+ * opens, for a game that stops (stderr goes to game.log there). */
 
 #if defined(_WIN32)
 void Game_LogOpen(void);
@@ -45,6 +49,11 @@ void Game_LogShow(void);
 static inline void Game_LogOpen(void) {}
 static inline int Game_LogHasStdout(void) { return 0; }
 static inline void Game_LogShow(void) {}
+#endif
+#if defined(_WIN32)
+static inline void Game_ThreadDump(const char *why) { (void)why; }
+#else
+void Game_ThreadDump(const char *why);
 #endif
 void Game_CrashHandlerInstall(void);
 

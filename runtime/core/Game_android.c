@@ -40,7 +40,8 @@
 
 /* stdout/stderr of an Android app go nowhere; pump them into logcat (so
    `adb logcat -s "<GAME_NAME>"` shows what the port prints) and into
-   Android/data/<package>/files/game.log, which needs no adb. */
+   Android/data/<package>/files/game.log, which needs no adb: the log of this
+   start; the one before is game.old.log. */
 static void *log_pump(void *arg)
 {
     int fd = (int)(intptr_t)arg;
@@ -53,8 +54,12 @@ static void *log_pump(void *arg)
     external = SDL_AndroidGetExternalStoragePath();
     if (external != NULL)
     {
+        char old[4096];
+
         snprintf(path, sizeof(path), "%s/game.log", external);
-        file = fopen(path, "a");
+        snprintf(old, sizeof(old), "%s/game.old.log", external);
+        rename(path, old);
+        file = fopen(path, "w");
     }
 
     while ((got = read(fd, buf, sizeof(buf) - 1)) > 0)

@@ -34,6 +34,7 @@
 #include "Game_thread.h"
 #include "touchgamepad.h"
 #include "Game_pad.h"
+#include "Game_log.h"
 #ifdef GAME_GL
 #include "gl/Game_gl.h"
 #endif
@@ -156,6 +157,13 @@ static void set_shown(int shown)
         /* the first item that can be switched, else "Close" */
         osd_sel = item_count;
         move_selection(1);
+        /* a game that stopped: where each thread is, into the log; always on Android
+         * (game.log: no debugger on a device), elsewhere with $<PREFIX>_THREAD_DUMP */
+#if defined(__ANDROID__)
+        Game_ThreadDump("panel opened");
+#elif !defined(_WIN32)
+        if (getenv(GAME_ENV("THREAD_DUMP")) != NULL) Game_ThreadDump("panel opened");
+#endif
     }
     else
     {

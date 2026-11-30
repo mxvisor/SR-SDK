@@ -78,6 +78,10 @@ static void Crash_Guest(FILE *f)
 #include <ucontext.h>
 #include <unistd.h>
 #include <dlfcn.h>
+#include <dirent.h>
+#include <time.h>
+#include <sys/syscall.h>
+#include <pthread.h>
 #if defined(__ANDROID__)
 #include <SDL.h>
 #endif
@@ -197,6 +201,235 @@ void Game_CrashHandlerInstall(void)
     action.sa_flags = SA_SIGINFO | SA_NODEFER;
     sigemptyset(&action.sa_mask);
     for (index = 0; index < sizeof(signals) / sizeof(signals[0]); index++) sigaction(signals[index], &action, NULL);
+}
+
+/* Game_ThreadDump: each other thread is asked with a signal of its own to fill
+ * Dump_Slot (the code it runs, the chain of frame pointers, the guest's
+ * registers and stack) and answers in its handler; the threads are asked one by
+ * one, so one slot is enough.  A thread that does not answer (the signal is
+ * blocked) is listed without them. */
+#define DUMP_FRAMES 12
+#define DUMP_STACK 24
+
+static struct
+{
+    volatile int done;
+    volatile int tid;      /* the thread asked: a late answer of another one is dropped */
+    uintptr_t pc, sp;
+    uintptr_t frames[DUMP_FRAMES];
+    int frame_count;
+    int has_guest, has_stack;
+    uint32_t regs[8];
+    uint32_t stack[DUMP_STACK];
+    uint32_t guest_frames[DUMP_FRAMES];   /* the return addresses of the chain of ebp */
+    int guest_frame_count;
+} Dump_Slot;
+
+/* the return addresses of the chain of frame records from fp: on arm64 and
+ * x86-64 a record is the caller's fp and the return address */
+static void Dump_Frames(uintptr_t fp, uintptr_t first)
+{
+    uintptr_t record[2];
+
+    Dump_Slot.frame_count = 0;
+    if (first != 0) Dump_Slot.frames[Dump_Slot.frame_count++] = first;
+    while (Dump_Slot.frame_count < DUMP_FRAMES && fp != 0 && (fp & 7) == 0 && Crash_Copy(record, fp, sizeof(record)))
+    {
+        if (record[1] == 0) break;
+        Dump_Slot.frames[Dump_Slot.frame_count++] = record[1];
+        if (record[0] <= fp) break;
+        fp = record[0];
+    }
+}
+
+static void Dump_Guest(void)
+{
+    uint32_t ebp, record[2];
+
+    Dump_Slot.has_guest = Game_GuestRegisters(Dump_Slot.regs);
+    Dump_Slot.has_stack = Dump_Slot.has_guest && Crash_Copy(Dump_Slot.stack, (uintptr_t)pointer_offset + Dump_Slot.regs[4], sizeof(Dump_Slot.stack));
+    Dump_Slot.guest_frame_count = 0;
+    if (!Dump_Slot.has_guest) return;
+    /* a frame of code that keeps ebp: [ebp] the caller's ebp, [ebp+4] the return address */
+    ebp = Dump_Slot.regs[5];
+    while (Dump_Slot.guest_frame_count < DUMP_FRAMES && ebp >= Dump_Slot.regs[4] && (ebp & 3) == 0 &&
+           Crash_Copy(record, (uintptr_t)pointer_offset + ebp, sizeof(record)))
+    {
+        if (record[1] == 0) break;
+        Dump_Slot.guest_frames[Dump_Slot.guest_frame_count++] = record[1];
+        if (record[0] <= ebp) break;
+        ebp = record[0];
+    }
+}
+
+static void Dump_Handler(int sig, siginfo_t *info, void *uc)
+{
+    const ucontext_t *context = (const ucontext_t *)uc;
+
+    (void)sig; (void)info;
+    if (__atomic_load_n(&Dump_Slot.tid, __ATOMIC_ACQUIRE) != (int)syscall(SYS_gettid)) return;
+#if defined(__x86_64__) && defined(REG_RIP)
+    Dump_Slot.pc = (uintptr_t)context->uc_mcontext.gregs[REG_RIP];
+    Dump_Slot.sp = (uintptr_t)context->uc_mcontext.gregs[REG_RSP];
+    Dump_Frames((uintptr_t)context->uc_mcontext.gregs[REG_RBP], 0);
+#elif defined(__aarch64__)
+    Dump_Slot.pc = (uintptr_t)context->uc_mcontext.pc;
+    Dump_Slot.sp = (uintptr_t)context->uc_mcontext.sp;
+    /* the link register first: a leaf function keeps no frame record */
+    Dump_Frames((uintptr_t)context->uc_mcontext.regs[29], (uintptr_t)context->uc_mcontext.regs[30]);
+#else
+    (void)context;
+    Dump_Slot.pc = Dump_Slot.sp = 0;
+    Dump_Slot.frame_count = 0;
+#endif
+    Dump_Guest();
+    __atomic_store_n(&Dump_Slot.done, 1, __ATOMIC_RELEASE);
+}
+
+/* the name, the state (R running, S sleeping, D waiting on the disk...) and the
+ * CPU time of the thread, from /proc */
+static void Dump_ThreadInfo(FILE *f, int tid)
+{
+    char path[64], name[64] = "?", stat[512];
+    char state = '?';
+    unsigned long long user = 0, system = 0;
+    FILE *in;
+
+    snprintf(path, sizeof(path), "/proc/self/task/%d/comm", tid);
+    if ((in = fopen(path, "r")) != NULL)
+    {
+        if (fgets(name, sizeof(name), in) != NULL) name[strcspn(name, "\n")] = 0;
+        fclose(in);
+    }
+    snprintf(path, sizeof(path), "/proc/self/task/%d/stat", tid);
+    if ((in = fopen(path, "r")) != NULL)
+    {
+        if (fgets(stat, sizeof(stat), in) != NULL)
+        {
+            /* after the name in parentheses: state, then fields 4..13, utime, stime */
+            const char *rest = strrchr(stat, ')');
+
+            if (rest != NULL) sscanf(rest + 1, " %c %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %llu %llu", &state, &user, &system);
+        }
+        fclose(in);
+    }
+    fprintf(f, "thread %d \"%s\" state %c cpu %llu+%llu ticks\n", tid, name, state, user, system);
+}
+
+static void Dump_Print(FILE *f)
+{
+    int index;
+
+    if (Dump_Slot.pc != 0)
+    {
+        fprintf(f, "  pc:\n");
+        Crash_Symbol(f, Dump_Slot.pc);
+        Crash_GuestAddress(f, "pc", Dump_Slot.pc);
+    }
+    if (Dump_Slot.frame_count != 0) fprintf(f, "  callers:\n");
+    for (index = 0; index < Dump_Slot.frame_count; index++) Crash_Symbol(f, Dump_Slot.frames[index]);
+    if (Dump_Slot.has_guest)
+    {
+        const uint32_t *regs = Dump_Slot.regs;
+
+        fprintf(f, "  guest: eax=%08" PRIx32 " ecx=%08" PRIx32 " edx=%08" PRIx32 " ebx=%08" PRIx32
+                   " esp=%08" PRIx32 " ebp=%08" PRIx32 " esi=%08" PRIx32 " edi=%08" PRIx32 "\n",
+                regs[0], regs[1], regs[2], regs[3], regs[4], regs[5], regs[6], regs[7]);
+    }
+    if (Dump_Slot.guest_frame_count != 0)
+    {
+        fprintf(f, "  guest callers (ebp):");
+        for (index = 0; index < Dump_Slot.guest_frame_count; index++) fprintf(f, " %08" PRIx32, Dump_Slot.guest_frames[index]);
+        fprintf(f, "\n");
+    }
+    if (Dump_Slot.has_stack)
+    {
+        fprintf(f, "  guest stack:");
+        for (index = 0; index < DUMP_STACK; index++) fprintf(f, "%s %08" PRIx32, (index != 0 && index % 8 == 0) ? "\n              " : "", Dump_Slot.stack[index]);
+        fprintf(f, "\n");
+    }
+}
+
+void Game_ThreadDump(const char *why)
+{
+    static int installed;
+    const int sig = SIGRTMIN + 4;
+    pid_t self = (pid_t)syscall(SYS_gettid);
+    DIR *dir;
+    struct dirent *entry;
+    FILE *f = stderr;
+
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+
+    if (Crash_Pipe[1] < 0) return;
+    /* one dump at a time: one slot, and lines that do not mix */
+    if (pthread_mutex_trylock(&one) != 0) return;
+    if (!installed)
+    {
+        struct sigaction action;
+
+        memset(&action, 0, sizeof(action));
+        action.sa_sigaction = Dump_Handler;
+        action.sa_flags = SA_SIGINFO | SA_RESTART;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(sig, &action, NULL) != 0)
+        {
+            pthread_mutex_unlock(&one);
+            return;
+        }
+        installed = 1;
+    }
+    if ((dir = opendir("/proc/self/task")) == NULL)
+    {
+        pthread_mutex_unlock(&one);
+        return;
+    }
+    {
+        struct timespec now;
+
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        fprintf(f, "\nTHREADS (%s) at %lld.%03ld s, pointer_offset %p\n", why, (long long)now.tv_sec, now.tv_nsec / 1000000,
+                (void *)(uintptr_t)pointer_offset);
+    }
+    while ((entry = readdir(dir)) != NULL)
+    {
+        pid_t tid = (pid_t)atoi(entry->d_name);
+
+        if (tid <= 0) continue;
+        Dump_ThreadInfo(f, (int)tid);
+        memset((void *)&Dump_Slot, 0, sizeof(Dump_Slot));
+        if (tid == self)
+        {
+            fprintf(f, "  (this thread)\n");
+            Dump_Frames((uintptr_t)__builtin_frame_address(0), 0);
+            Dump_Guest();
+        }
+        else
+        {
+            int wait;
+
+            __atomic_store_n(&Dump_Slot.tid, (int)tid, __ATOMIC_RELEASE);
+            if (syscall(SYS_tgkill, (pid_t)getpid(), tid, sig) != 0) continue;
+            /* up to 100 ms (a thread that blocks the signal, as the threads of a GL driver may, never answers) */
+            for (wait = 0; wait < 100 && !__atomic_load_n(&Dump_Slot.done, __ATOMIC_ACQUIRE); wait++)
+            {
+                struct timespec ms = { 0, 1000000 };
+
+                nanosleep(&ms, NULL);
+            }
+            __atomic_store_n(&Dump_Slot.tid, 0, __ATOMIC_RELEASE);
+            if (!__atomic_load_n(&Dump_Slot.done, __ATOMIC_ACQUIRE))
+            {
+                fprintf(f, "  (no answer)\n");
+                continue;
+            }
+        }
+        Dump_Print(f);
+    }
+    closedir(dir);
+    fprintf(f, "END THREADS\n");
+    fflush(f);
+    pthread_mutex_unlock(&one);
 }
 
 #else
