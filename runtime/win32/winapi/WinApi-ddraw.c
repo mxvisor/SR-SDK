@@ -1080,7 +1080,8 @@ uint32_t CCALL IDirectDraw_CreateSurface_c(struct IDirectDraw_c *lpThis, struct 
                 return DDERR_OUTOFVIDEOMEMORY;
             }
             s->lpBackbuffer->backbuffer = 1;
-            s->lpBackbuffer->caps = DDSCAPS_BACKBUFFER | DDSCAPS_VIDEOMEMORY;
+            /* the surfaces of a flip chain say so: a game flips only a chain whose back buffer has DDSCAPS_FLIP */
+            s->lpBackbuffer->caps = DDSCAPS_BACKBUFFER | DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_VIDEOMEMORY;
         }
 
         lpThis->Primary = s;
@@ -1773,6 +1774,9 @@ uint32_t CCALL IDirectDrawSurface_GetCaps_c(struct IDirectDrawSurface_c *lpThis,
         ((lpThis->primary)?DDSCAPS_PRIMARYSURFACE:((lpThis->backbuffer)?DDSCAPS_BACKBUFFER:DDSCAPS_OFFSCREENPLAIN)) |
         ((lpThis->primary)?DDSCAPS_VIDEOMEMORY:DDSCAPS_SYSTEMMEMORY) |
         (lpThis->caps & (DDSCAPS_TEXTURE | DDSCAPS_3DDEVICE | DDSCAPS_ZBUFFER));
+    /* the front and the back buffer of a flip chain */
+    if (lpThis->primary && (lpThis->lpBackbuffer != NULL)) caps->dwCaps |= DDSCAPS_FRONTBUFFER | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    if (lpThis->backbuffer) caps->dwCaps |= DDSCAPS_FLIP | DDSCAPS_COMPLEX;
     if (lpThis->lpmip != NULL) caps->dwCaps |= DDSCAPS_MIPMAP | DDSCAPS_COMPLEX;
     else if (lpThis->mip_base != NULL) caps->dwCaps |= DDSCAPS_MIPMAP;
     return DD_OK;
