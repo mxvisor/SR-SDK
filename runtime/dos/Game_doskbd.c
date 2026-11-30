@@ -70,6 +70,9 @@ static unsigned int bios_read, bios_write;
 /* INT 21h 08h: the scancode that follows the 0 of a key without ASCII */
 static int ext_pending;
 static uint8_t ext_scan;
+/* the modifiers after the last key event handed over (SDL's, as the event has
+ * them): the shift states of INT 16h AH=02h/12h */
+static uint16_t kbd_mod;
 
 /* <GAME>_TRACE_KEYS */
 static int trace_keys(void)
@@ -211,6 +214,7 @@ void Game_DosKbdDrain(void)
 
         Game_KQueueRead = (Game_KQueueRead + 1u) & (GAME_KQUEUE_LENGTH - 1u);
         if (event->type != SDL_KEYDOWN && event->type != SDL_KEYUP) continue;
+        kbd_mod = event->key.keysym.mod;
 
         code = Game_PcScancode(event->key.keysym.scancode);
         if (code != 0) {
@@ -355,6 +359,30 @@ int Game_DosKbdInt16(Game_DosRegs *regs)
                 regs->eflags |= GAME_DOS_ZF;
             }
             return 1;
+        case 0x02:
+        case 0x12: {
+            /* the shift states: AL as the BIOS keeps them at 0040h:0017h,
+             * AH (12h) the left and right Ctrl and Alt */
+            uint16_t mod;
+            uint8_t al = 0, ah = 0;
+
+            Game_DosKbdDrain();
+            mod = kbd_mod;
+
+            if (mod & KMOD_RSHIFT) al |= 0x01u;
+            if (mod & KMOD_LSHIFT) al |= 0x02u;
+            if (mod & KMOD_CTRL) al |= 0x04u;
+            if (mod & KMOD_ALT) al |= 0x08u;
+            if (mod & KMOD_NUM) al |= 0x20u;
+            if (mod & KMOD_CAPS) al |= 0x40u;
+            if (mod & KMOD_LCTRL) ah |= 0x01u;
+            if (mod & KMOD_LALT) ah |= 0x02u;
+            if (mod & KMOD_RCTRL) ah |= 0x04u;
+            if (mod & KMOD_RALT) ah |= 0x08u;
+            if ((regs->eax >> 8 & 0xffu) == 0x02) Game_DosSetAL(regs, al);
+            else Game_DosSetAX(regs, (uint16_t)(ah << 8 | al));
+            return 1;
+        }
         default:
             return 0;
     }
