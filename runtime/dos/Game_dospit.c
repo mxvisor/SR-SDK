@@ -50,6 +50,7 @@
 
 static uint32_t divisor = 0x10000u;
 static uint64_t count_start;   /* clock at the last reload */
+static uint32_t tick_phase;    /* the BIOS's ticks start where the count last started */
 static uint64_t next_irq;      /* clock of the next interrupt */
 static uint8_t access_mode = 3; /* 1 = low byte, 2 = high byte, 3 = low then high */
 static uint8_t write_high;      /* access 3: the next write to 40h is the high byte */
@@ -93,6 +94,12 @@ static void pit_reload(uint32_t value)
 {
     divisor = value == 0 ? 0x10000u : value;
     count_start = pit_clock();
+    /* the BIOS ticks on the interrupt, when the count wraps: a game that adds
+     * the count's fraction to the ticks (2 * ticks + count / 32768) sees its
+     * clock run on without the jumps of a tick that comes before or after the
+     * wrap (the game drops a step back and counts the one forward: up to a
+     * third too fast) */
+    tick_phase = (uint32_t)(count_start & 0xffffu);
     next_irq = count_start + divisor;
 }
 
@@ -103,6 +110,7 @@ void Game_DosPitInit(void)
     divisor = 0x10000u;
     count_start = now - now % divisor;
     next_irq = count_start + divisor;
+    tick_phase = 0;
     access_mode = 3;
     write_high = 0;
     read_high = 0;
@@ -166,7 +174,7 @@ void Game_DosPitRun(void (*irq)(void))
 {
     static uint32_t bios_ticks = UINT32_MAX;
     const uint64_t now = pit_clock();
-    const uint32_t ticks = (uint32_t)((now >> 16) % BIOS_TICKS_PER_DAY);
+    const uint32_t ticks = (uint32_t)(((now - tick_phase) >> 16) % BIOS_TICKS_PER_DAY);
     uint8_t *count;
 
     if (ticks != bios_ticks && (count = Game_DosMemPtr(BIOS_TICK_COUNT, 4)) != NULL) {
@@ -191,5 +199,5 @@ uint64_t Game_DosPitDueIn(void)
 
 uint32_t Game_DosPitBiosTicks(void)
 {
-    return (uint32_t)(pit_clock() >> 16);
+    return (uint32_t)(((pit_clock() - tick_phase) >> 16) % BIOS_TICKS_PER_DAY);
 }

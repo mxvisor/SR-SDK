@@ -251,6 +251,19 @@ stays in the port is a decision of its own.
 - `GAME_DOS_SOUNDBLASTER`: a Sound Blaster 2.0 for a game that drives the card itself
   (`BLASTER=A220 I5 D1 T1`). The game's settings file chooses the card; a game set to no sound plays
   none, so check what its default file says.
+- A driver may keep its handler of the card's IRQ as code in its data object: a few bytes that
+  acknowledge the card and the interrupt controllers, with the card's port patched into them at run
+  time (`mov dx, imm16` written when the card is found). SR translates the code objects only, so
+  `fixup_interpret_as_code.sci` does not help, and the runtime says that the handler `is not
+  translated code` when the IRQ comes: nothing acknowledges the card, which waits 100 ms at each
+  block (underruns). Write the handler in llasm (`game/llasm/`, a `proc` declared in
+  `extern.llinc`) and give the vector it in the handler's place: a replacement of the instruction
+  that loads the handler's address before the game sets the vector (`mov edx, loc_X` →
+  `mov edx, <the proc>`). A patched operand is a variable to the port: name its address in
+  `global_aliases.sci` (`loc_X,<name>`, the address of the immediate) and read it there
+  (`load16z tmp0, <name>, 2`). The handler changes no guest register and ends as SR's `iretd`
+  does (`POP` the return address, the flags, `tcall`); the ports go through `X86_InPortProcedure`
+  and `X86_OutPortProcedure`.
 - A sound driver the game reads from a file (a `.BIN` of its own) is 16-bit code that the
   game loads into a DOS block, points a real-mode vector at (DPMI 0201h) and calls with INT n from
   protected mode. SR cannot translate it (it is not in the executable, and the game patches it), so
@@ -355,6 +368,7 @@ same, every port must still build and start), then every game's SDK copy is move
 | four squeezed copies of the picture side by side | mode X (Chain 4 cleared): the runtime has it; latch copies go to `Game_DosVgaCopy` |
 | a crash writing into `.text` at a handler the game patches (`mov [loc_X], ds`) | a variable (the old vector) listed in `fixup_interpret_as_code.sci` before the handler: list only the handler |
 | a game's sound driver in a file plays effects, no music | its music is FM: `GAME_DOS_SB_OPL` |
+| `the handler at 0x... is not translated code` for the card's IRQ, the sound underruns | the handler is code in the data object: one in llasm in its place (§9) |
 | a quick tap, or a tap with another key held, is lost | how the game's INT 9 handler keeps the keys; `GAME_DOS_KBD_MIN_HOLD_MS` (§10) |
 | the joystick stays against an edge, the game's calibration helps | a calibration file of the disc, for the hardware of its time: one for the port's scale in `extra_files=` (§6) |
 | data among the `mov`/`daddr` candidates | strings, constants, a chained handler's old vector, jump-table entries: look at the bytes |
