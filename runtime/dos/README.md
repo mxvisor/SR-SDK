@@ -127,6 +127,11 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
   NE that loads them as `PMOD16` modules;
 - `Game_dosifgm.c`, `.h`: the IFGM sample driver on the host (`GAME_DOS_IFGM`): INT F1h of a
   real-mode game, one VOC sample at a time into a stream of the port;
+- `Game_dossos.c`: HMI's SOS 3.x (32-bit) a game was linked with: its digital API (`sosDIGI*`,
+  the samples over `core/audio/Game_ail.c`; the card drivers and the mixer of `HMIDRV.386` are
+  never run) and the MIDI driver its sequencer loads from `HMIMDRV.386`, replaced by one that sends
+  to `core/audio/Game_midi.c`; the game's `external_procedures.sci` routes the entry points to
+  `llasm/sos.llinc`, in every DOS game's llasm;
 - `Game_dossb.c`, `.h`: the Sound Blaster 2.0 of `GAME_DOS_SOUNDBLASTER` (the DSP, the 8-bit
   DMA, the IRQ at the end of a block, the mixer's volume), with the FM chip of `GAME_DOS_SB_OPL`;
   the card plays on the host's clock, as the PIT, and its output keeps a steady margin by the

@@ -1,0 +1,308 @@
+;;
+;;  Copyright (C) 2016-2026 Roman Pauer
+;;  Copyright (C) 2026 mxvisor
+;;
+;;  Permission is hereby granted, free of charge, to any person obtaining a copy of
+;;  this software and associated documentation files (the "Software"), to deal in
+;;  the Software without restriction, including without limitation the rights to
+;;  use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+;;  of the Software, and to permit persons to whom the Software is furnished to do
+;;  so, subject to the following conditions:
+;;
+;;  The above copyright notice and this permission notice shall be included in all
+;;  copies or substantial portions of the Software.
+;;
+;;  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+;;  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+;;  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+;;  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+;;  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+;;  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+
+;; The digital sound of HMI SOS 3.x (32-bit) of a DOS4GW game (runtime/dos/Game_dossos.c): the
+;; procedures its external_procedures.sci routes the entry points to, for the game's own llasm to
+;; include.  cdecl: arguments on the stack from [esp + 4] (a far pointer is two dwords, the offset
+;; first), the caller pops them, the result in eax; every other register is left untouched.
+
+func Game_SOS_DIGIDetectInit
+func Game_SOS_DIGIDetectUnInit
+func Game_SOS_DIGIDetectFindHardware id, *capabilities, *result
+func Game_SOS_DIGIDetectGetSettings *hardware
+func Game_SOS_DIGIInitSystem
+func Game_SOS_DIGIUnInitSystem
+func Game_SOS_DIGIInitDriver id, *hardware, *init, *handle
+func Game_SOS_DIGIUnInitDriver handle
+func Game_SOS_DIGIStartSample handle, *start
+func Game_SOS_DIGIStopSample handle, id
+func Game_SOS_DIGISampleDone handle, id
+func Game_SOS_DIGISamplesPlaying handle
+func Game_SOS_DIGISetSampleVolume handle, id, volume
+func Game_SOS_DIGISetMasterVolume handle, volume
+
+proc SR_sosDIGIDetectInit public
+    call Game_SOS_DIGIDetectInit
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIDetectUnInit public
+    call Game_SOS_DIGIDetectUnInit
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIDetectFindHardware public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    add tmp2, esp, 4*4
+    load tmp2, tmp2, 4
+    call Game_SOS_DIGIDetectFindHardware tmp0, tmp1, tmp2
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIDetectGetSettings public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    call Game_SOS_DIGIDetectGetSettings tmp0
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIInitSystem public
+    call Game_SOS_DIGIInitSystem
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIUnInitSystem public
+    call Game_SOS_DIGIUnInitSystem
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIInitDriver public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    add tmp2, esp, 4*4
+    load tmp2, tmp2, 4
+    add tmp3, esp, 6*4
+    load tmp3, tmp3, 4
+    mov tmp9, tmp2
+    call Game_SOS_DIGIInitDriver tmp0, tmp1, tmp2, tmp3
+    mov eax, tmp0
+    ; the far fill handler the game registers with the timer of SOS
+    add tmp9, tmp9, 0x1c
+    store SR_SOS_fill_handler, tmp9, 1
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIUnInitDriver public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    call Game_SOS_DIGIUnInitDriver tmp0
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIStartSample public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    call Game_SOS_DIGIStartSample tmp0, tmp1
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGIStopSample public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    call Game_SOS_DIGIStopSample tmp0, tmp1
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGISampleDone public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    call Game_SOS_DIGISampleDone tmp0, tmp1
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGISamplesPlaying public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    call Game_SOS_DIGISamplesPlaying tmp0
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGISetSampleVolume public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    add tmp2, esp, 3*4
+    load tmp2, tmp2, 4
+    call Game_SOS_DIGISetSampleVolume tmp0, tmp1, tmp2
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosDIGISetMasterVolume public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    call Game_SOS_DIGISetMasterVolume tmp0, tmp1
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+; the driver's fill handler, called near by the timer of SOS with one argument it pops: nothing to do
+proc SR_SOS_fill_handler public
+    load tmp0, esp, 4
+    add esp, esp, 8
+    tcall tmp0
+endp
+
+;; The music: a MIDI driver of HMIMDRV.386 on the host.  The loader (cdecl, near)
+;; loads nothing; the function that takes the driver's entry points (cdecl,
+;; near: its fourth argument is SOS's table of the driver, five far pointers 6
+;; bytes apart) puts these in, which SOS calls far (the arguments from
+;; [esp + 8], the caller pops them).
+
+func Game_SOS_MIDILoadDriver id, slot, *code, *memory
+func Game_SOS_MIDIDriverSend *data, length, handle
+func Game_SOS_MIDIDriverInit
+func Game_SOS_MIDIDriverUnInit
+func Game_SOS_MIDIDriverReset
+func Game_SOS_MIDIDriverNone
+
+proc SR_sosMIDILoadDriver public
+    add tmp0, esp, 4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 2*4
+    load tmp1, tmp1, 4
+    add tmp2, esp, 3*4
+    load tmp2, tmp2, 4
+    add tmp3, esp, 4*4
+    load tmp3, tmp3, 4
+    call Game_SOS_MIDILoadDriver tmp0, tmp1, tmp2, tmp3
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_sosMIDIDriverTable public
+    add tmp0, esp, 4*4
+    load tmp0, tmp0, 4
+    mov tmp1, 0
+    store SR_SOS_midi_send, tmp0, 1
+    add tmp2, tmp0, 4
+    store16 tmp1, tmp2, 1
+    add tmp2, tmp0, 6
+    store SR_SOS_midi_init, tmp2, 1
+    add tmp2, tmp0, 10
+    store16 tmp1, tmp2, 1
+    add tmp2, tmp0, 12
+    store SR_SOS_midi_uninit, tmp2, 1
+    add tmp2, tmp0, 16
+    store16 tmp1, tmp2, 1
+    add tmp2, tmp0, 18
+    store SR_SOS_midi_reset, tmp2, 1
+    add tmp2, tmp0, 22
+    store16 tmp1, tmp2, 1
+    add tmp2, tmp0, 24
+    store SR_SOS_midi_none, tmp2, 1
+    add tmp2, tmp0, 28
+    store16 tmp1, tmp2, 1
+    load tmp0, esp, 4
+    add esp, esp, 4
+    tcall tmp0
+endp
+
+proc SR_SOS_midi_send public
+    add tmp0, esp, 2*4
+    load tmp0, tmp0, 4
+    add tmp1, esp, 4*4
+    load tmp1, tmp1, 4
+    add tmp2, esp, 5*4
+    load tmp2, tmp2, 4
+    call Game_SOS_MIDIDriverSend tmp0, tmp1, tmp2
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 8
+    tcall tmp0
+endp
+
+proc SR_SOS_midi_init public
+    call Game_SOS_MIDIDriverInit
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 8
+    tcall tmp0
+endp
+
+proc SR_SOS_midi_uninit public
+    call Game_SOS_MIDIDriverUnInit
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 8
+    tcall tmp0
+endp
+
+proc SR_SOS_midi_reset public
+    call Game_SOS_MIDIDriverReset
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 8
+    tcall tmp0
+endp
+
+proc SR_SOS_midi_none public
+    call Game_SOS_MIDIDriverNone
+    mov eax, tmp0
+    load tmp0, esp, 4
+    add esp, esp, 8
+    tcall tmp0
+endp

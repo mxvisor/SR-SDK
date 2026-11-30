@@ -22,6 +22,7 @@
 
 include llasm.llinc
 include ail2.llinc
+include sos.llinc
 
 ; RunProcECX: calls the guest procedure whose address is in ecx.  A guest
 ; "address of proc" value (e.g. the handler the game hands INT 21h AH=25h) is a
