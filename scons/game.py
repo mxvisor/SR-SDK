@@ -912,10 +912,11 @@ if want('obj'):
                 stream.write(dll_header)
         env.Append(CPPDEFINES=['GAME_HAVE_DLL_MODULES'], CPPPATH=[dll_header_dir])
     if EXE_MODULES:
-        # the programs INT 21h AH=4Bh runs (Game_dosexec.c): X(NAME, prefix) per module
+        # the programs INT 21h AH=4Bh runs (Game_dosexec.c): X(NAME, prefix, path) per module,
+        # path the file of the game directory exe_path_<NAME>= names ("" any of its name)
         exe_header_dir = os.path.join(obj_device, 'include')
         os.makedirs(exe_header_dir, exist_ok=True)
-        exe_header = '#define GAME_EXE_MODULES(X) ' + ' '.join('X(%s, %s)' % (m, m.lower()) for m in EXE_MODULES) + '\n'
+        exe_header = '#define GAME_EXE_MODULES(X) ' + ' '.join('X(%s, %s, "%s")' % (m, m.lower(), CFG.get('exe_path_' + m, '').replace('\\', '/').strip('/')) for m in EXE_MODULES) + '\n'
         exe_header_path = os.path.join(exe_header_dir, 'exe_modules.h')
         if not os.path.exists(exe_header_path) or open(exe_header_path).read() != exe_header:
             with open(exe_header_path, 'w') as stream:

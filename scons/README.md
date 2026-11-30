@@ -34,6 +34,9 @@ modules=Game-main       # the modules of the original, game/recomp/<module>/
 exe_modules=INTRO       # dos only: other programs the game runs (INT 21h AH=4Bh), in the same
                         # binary: game/recomp/<NAME>/, NAME.EXE of the disc (input_<NAME>=),
                         # their global names get the prefix <name>_ (SR.cfg global_prefix)
+exe_path_INTRO=DIR/INTRO.EXE  # dos only, optional: the program of exe_modules= is that file of the game
+                        # directory (from the current directory of C:), not any file of its name:
+                        # two programs of one name in two directories (input_<NAME>= names each)
 dll_modules=DRV         # win32 only: DLLs of the original recompiled as modules of their own
                         # (game/recomp/<NAME>/, NAME.DLL of the disc): LoadLibrary hands them out,
                         # and the program's imports of them (its import table) link to them, their

@@ -80,9 +80,12 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
   and given back (0101h), resized in place (0102h);
 - `Game_dosexec.c`, `.h`: INT 21h AH=4Bh, the other programs of the game (`exe_modules=` of
   `game.cfg`, modules of the same binary): run on the game's CPU with a PSP and a program block
-  of their own, also behind `COMMAND.COM /C`; their AH=4Ch comes back, AH=4Dh gives the code;
+  of their own, also behind `COMMAND.COM /C` (and its `CD DIR`); a program is found from the current
+  directory: by `exe_path_<NAME>=` (two programs of one name in two directories), else by its name;
+  their AH=4Ch comes back, AH=4Dh gives the code;
 - `Game_dosfile.c`, `.h`: the file functions of INT 21h (open, create, read, write, seek,
-  close, FindFirst/FindNext, the DTA, the devices CON and NUL);
+  close, FindFirst/FindNext, the DTA, the devices CON and NUL) and the current directory of C:
+  (AH=3Bh, 47h; DOS's one for the whole machine): relative paths from it;
 - `Game_doskbd.c`, `.h`: the keyboard: the controller's bytes (port 60h, E0 before a grey
   key) delivered to the game's INT 9 handler, each key held at least `GAME_DOS_KBD_MIN_HOLD_MS`
   (a tap again while its press still waits is left out: quick taps do not pile up), the BIOS

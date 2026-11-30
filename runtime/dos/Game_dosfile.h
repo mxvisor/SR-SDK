@@ -25,6 +25,7 @@
 #ifndef _GAME_DOSFILE_H_INCLUDED_
 #define _GAME_DOSFILE_H_INCLUDED_
 
+#include <stddef.h>
 #include <stdint.h>
 #include "Game_dosregs.h"
 
@@ -38,12 +39,22 @@ extern "C" {
 /* The default DTA, no search in progress. */
 void Game_DosFileInit(void);
 void Game_DosFileDeinit(void);
-/* AH = 1Ah (set DTA), 2Fh (get DTA), 3Ch (create), 3Dh (open), 3Eh (close),
- * 3Fh (read), 40h (write), 42h (seek), 4Eh (find first), 4Fh (find next):
+/* AH = 1Ah (set DTA), 2Fh (get DTA), 3Bh (chdir), 3Ch (create), 3Dh (open), 3Eh (close),
+ * 3Fh (read), 40h (write), 42h (seek), 47h (getcwd), 4Eh (find first), 4Fh (find next):
  * done, with CF and AX as DOS leaves them, and 1 returned.  Any other AH: 0,
  * the registers untouched.  `pointer` turns a guest address (DS:EDX, the DTA)
  * into a host pointer, as the game's runtime does. */
 int Game_DosFileCall(Game_DosRegs *regs, void *(*pointer)(uint32_t address));
+
+/* The current directory of C: (AH=3Bh, 47h; COMMAND /C CD of Game_dosexec.c):
+ * "" the root, else "DIR\SUB".  Game_DosFullPath: a relative path of C: from
+ * it ("C:\DIR\SUB\path", in `out`), or `path` itself (an absolute one, another
+ * drive's, a device, or any path while the directory is the root).
+ * Game_DosChangeDir: 0, or DOS's error (3 path not found, 0Fh drive). */
+#define GAME_DOS_DIR_SIZE 64
+const char *Game_DosFullPath(const char *path, char *out, size_t size);
+int Game_DosChangeDir(const char *path);
+const char *Game_DosCurrentDir(void);
 
 #ifdef __cplusplus
 }

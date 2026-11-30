@@ -106,6 +106,109 @@ static int device_handle(const char *path)
     return 0;
 }
 
+/* The current directory of C: ("" the root, else "DIR\SUB", upper case).  DOS
+ * has one for the whole machine: a program the game runs changes it for the
+ * game too (COMMAND /C CD DIR, Game_dosexec.c).  While it is the root, the
+ * paths go to Game_vfs.c as the game gives them. */
+static char current_dir[GAME_DOS_DIR_SIZE];
+
+/* `path` (no drive) from `base` ("DIR\SUB" or ""): "." and ".." resolved, the
+ * separators '\'; -1 when it climbs above the root or does not fit. */
+static int join_dos_path(const char *base, const char *path, char *out, size_t size)
+{
+    size_t length = 0;
+    const char *part, *end;
+
+    if (*path == '\\' || *path == '/') {
+        while (*path == '\\' || *path == '/') path++;
+    } else {
+        length = strlen(base);
+        if (length >= size) return -1;
+        memcpy(out, base, length);
+    }
+    out[length] = 0;
+    for (part = path; *part != 0; part = end) {
+        for (end = part; *end != 0 && *end != '\\' && *end != '/'; end++) {}
+        size_t part_length = (size_t)(end - part);
+        while (*end == '\\' || *end == '/') end++;
+        if (part_length == 0 || (part_length == 1 && part[0] == '.')) continue;
+        if (part_length == 2 && part[0] == '.' && part[1] == '.') {
+            if (length == 0) return -1;
+            while (length > 0 && out[length - 1] != '\\') length--;
+            if (length > 0) length--;
+            out[length] = 0;
+            continue;
+        }
+        if (length + (length != 0) + part_length >= size) return -1;
+        if (length != 0) out[length++] = '\\';
+        memcpy(out + length, part, part_length);
+        length += part_length;
+        out[length] = 0;
+    }
+    return 0;
+}
+
+const char *Game_DosFullPath(const char *path, char *out, size_t size)
+{
+    const char *rest = path;
+    char joined[PATH_MAX];
+
+    if (path == NULL || current_dir[0] == 0) return path;
+    if (rest[0] != 0 && rest[1] == ':') {
+        if (toupper((unsigned char)rest[0]) != 'C') return path;
+        rest += 2;
+    }
+    if (*rest == '\\' || *rest == '/' || *rest == 0 || device_handle(rest) != 0) return path;
+    if (join_dos_path(current_dir, rest, joined, sizeof(joined)) != 0 ||
+        snprintf(out, size, "C:\\%s", joined) >= (int)size) return path;
+    return out;
+}
+
+int Game_DosChangeDir(const char *path)
+{
+    char joined[GAME_DOS_DIR_SIZE], dos_path[GAME_DOS_DIR_SIZE + 3];
+
+    if (path[0] != 0 && path[1] == ':') {
+        if (toupper((unsigned char)path[0]) != 'C') return 0x0f;
+        path += 2;
+    }
+    if (join_dos_path(current_dir, path, joined, sizeof(joined)) != 0) return 0x03;
+    snprintf(dos_path, sizeof(dos_path), "C:\\%s", joined);
+    if (joined[0] != 0 && !Game_GameDirIsDir(dos_path)) return 0x03;
+    for (size_t index = 0; joined[index] != 0; index++) joined[index] = (char)toupper((unsigned char)joined[index]);
+    memcpy(current_dir, joined, sizeof(current_dir));
+    if (Game_TraceFileEnabled()) fprintf(stderr, "FILE CHDIR '%s'\n", dos_path);
+    return 0;
+}
+
+const char *Game_DosCurrentDir(void)
+{
+    return current_dir;
+}
+
+/* AH=3Bh: the current directory (DS:EDX).  AH=47h: the current directory of
+ * the drive DL (0 the current one, C: the only one with a directory) into the
+ * 64 bytes at DS:ESI, without the drive and the leading '\'. */
+static void dos_chdir(Game_DosRegs *regs)
+{
+    const uint16_t error = (uint16_t)Game_DosChangeDir((const char *)guest_pointer(regs->edx));
+    if (error != 0) Game_DosError(regs, error);
+    else Game_DosSetCarry(regs, 0);
+}
+
+static void dos_getcwd(Game_DosRegs *regs)
+{
+    const uint8_t drive = (uint8_t)regs->edx;
+    char *out = (char *)guest_pointer(regs->esi);
+    if (drive != 0 && drive != 3) {
+        Game_DosError(regs, 0x0f);
+        return;
+    }
+    snprintf(out, 64, "%s", current_dir);
+    Game_DosSetAX(regs, 0x0100);
+    Game_DosSetCarry(regs, 0);
+}
+
 static void attach(Game_DosRegs *regs, game_file *file, const char *what, const char *dos_path)
 {
     int handle = Game_AttachHandle(file);
@@ -122,7 +225,8 @@ static void attach(Game_DosRegs *regs, game_file *file, const char *what, const 
 /* AH=3Dh: AL's low bits are the access, 0 reading, else reading and writing. */
 static void dos_open(Game_DosRegs *regs)
 {
-    const char *dos_path = (const char *)guest_pointer(regs->edx);
+    char full[PATH_MAX];
+    const char *dos_path = Game_DosFullPath((const char *)guest_pointer(regs->edx), full, sizeof(full));
     int device = device_handle(dos_path);
     if (device != 0) {
         Game_DosSetAX(regs, (uint16_t)device);
@@ -144,7 +248,8 @@ static void dos_open(Game_DosRegs *regs)
  * root, or the game directory.  CX, the attributes, is not used. */
 static void dos_create(Game_DosRegs *regs)
 {
-    const char *dos_path = (const char *)guest_pointer(regs->edx);
+    char full[PATH_MAX];
+    const char *dos_path = Game_DosFullPath((const char *)guest_pointer(regs->edx), full, sizeof(full));
     errno = 0;
     game_file *file = Game_OpenGameFile(dos_path, 'w', 1);
     if (file == NULL) {
@@ -162,7 +267,8 @@ static void dos_create(Game_DosRegs *regs)
  * the read-only bit. */
 static void dos_attributes(Game_DosRegs *regs)
 {
-    const char *dos_path = (const char *)guest_pointer(regs->edx);
+    char full[PATH_MAX];
+    const char *dos_path = Game_DosFullPath((const char *)guest_pointer(regs->edx), full, sizeof(full));
     uint16_t attributes;
     game_file *file;
 
@@ -188,7 +294,8 @@ static void dos_attributes(Game_DosRegs *regs)
  * (3). */
 static void dos_mkdir(Game_DosRegs *regs)
 {
-    const char *dos_path = (const char *)guest_pointer(regs->edx);
+    char full[PATH_MAX];
+    const char *dos_path = Game_DosFullPath((const char *)guest_pointer(regs->edx), full, sizeof(full));
     const int error = Game_MakeGameDir(dos_path);
     if (Game_TraceFileEnabled()) fprintf(stderr, "FILE MKDIR '%s' -> %d\n", dos_path, error);
     if (error != 0) {
@@ -556,7 +663,8 @@ static void set_find_pattern(const char *pattern)
  * game directory's copy, as it does for opens. */
 static void dos_findfirst(Game_DosRegs *regs)
 {
-    const char *path = (const char *)guest_pointer(regs->edx);
+    char full[PATH_MAX];
+    const char *path = Game_DosFullPath((const char *)guest_pointer(regs->edx), full, sizeof(full));
     char dir_path[PATH_MAX];
     char pattern[16];
     char rewritten[PATH_MAX];
@@ -666,6 +774,7 @@ int Game_DosFileCall(Game_DosRegs *regs, void *(*pointer)(uint32_t address))
         Game_DosSetCarry(regs, 0);
         return 1;
     case 0x39: dos_mkdir(regs); return 1;
+    case 0x3b: dos_chdir(regs); return 1;
     case 0x3c: dos_create(regs); return 1;
     case 0x3d: dos_open(regs); return 1;
     case 0x3e: dos_close(regs); return 1;
@@ -673,6 +782,7 @@ int Game_DosFileCall(Game_DosRegs *regs, void *(*pointer)(uint32_t address))
     case 0x40: dos_write(regs); return 1;
     case 0x42: dos_seek(regs); return 1;
     case 0x43: dos_attributes(regs); return 1;
+    case 0x47: dos_getcwd(regs); return 1;
     case 0x4e: dos_findfirst(regs); return 1;
     case 0x4f: dos_findnext(regs); return 1;
     default: return 0;

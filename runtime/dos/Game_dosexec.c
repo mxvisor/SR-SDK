@@ -32,10 +32,15 @@
  * block, its PSP and the interrupt vectors are back as they were, and AH=4Dh
  * gives the exit code.
  *
- * The program is found by its name without the extension, also behind
+ * The program is found by its path from the current directory of C:
+ * (Game_dosfile.c): a module with exe_path_<NAME>= of game.cfg is that file of
+ * the game directory (two programs of one name in two directories), any other
+ * by its name without the extension, in any directory.  Also behind
  * COMMAND.COM: "/C NAME args" runs NAME (WATCOM's system()); redirections
- * (>nul:) are dropped.  A program that is not a module is not found (error
- * 2), as on a disk without it. */
+ * (>nul:) are dropped; "/C CD DIR" changes the current directory (DOS has one
+ * for the whole machine, so the game's next "/C NAME" runs from there).  A
+ * program that is not a module is not found (error 2), as on a disk without
+ * it. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -50,6 +55,7 @@
 #include "Game_dosint.h"
 #include "Game_dosregs.h"
 #include "Game_dosexec.h"
+#include "Game_dosfile.h"
 #include "Game_dosail2.h"
 #include "Game_hooks.h"
 #include "llasm_cpu.h"
@@ -77,13 +83,14 @@
 extern "C" _cpu *x86_current_cpu(void);
 
 #ifdef GAME_EXE_MODULES
-#define EXE_MODULE_EXTERN(NAME, prefix) \
+#define EXE_MODULE_EXTERN(NAME, prefix, path) \
     extern "C" void CCALL c_##prefix##_start_(CPU); \
     extern "C" unsigned char prefix##_stack_start;
 GAME_EXE_MODULES(EXE_MODULE_EXTERN)
 
-struct exe_module { const char *name; void (CCALL *entry)(CPU); unsigned char *stack_start; };
-#define EXE_MODULE_ENTRY(NAME, prefix) { #NAME, &c_##prefix##_start_, &prefix##_stack_start },
+/* path: DIR/NAME.EXE of the game directory (exe_path_<NAME>=), "" for any */
+struct exe_module { const char *name; const char *path; void (CCALL *entry)(CPU); unsigned char *stack_start; };
+#define EXE_MODULE_ENTRY(NAME, prefix, path) { #NAME, path, &c_##prefix##_start_, &prefix##_stack_start },
 static const struct exe_module modules[] = { GAME_EXE_MODULES(EXE_MODULE_ENTRY) };
 #endif
 
@@ -116,26 +123,65 @@ static int names_differ(const char *a, const char *b, size_t length)
 #endif
 
 #ifdef GAME_EXE_MODULES
-/* the module of a program's path (C:\DIR\NAME.EXE, name), NULL for none */
-static const struct exe_module *module_of(const char *path, size_t length)
+/* the module of a program (NAME, DIR\NAME.EXE, C:\DIR\NAME.EXE; a relative one
+ * from the current directory), NULL for none; `full` gets its DOS path,
+ * C:\DIR\NAME.EXE, upper case */
+static const struct exe_module *module_of(const char *program, size_t length, char *full, size_t size)
 {
-    const char *name = path;
-    size_t index, size;
+    char given[128], joined[260];
+    const char *path, *name;
+    size_t index, name_length;
 
-    for (index = 0; index < length; index++)
-        if (path[index] == '\\' || path[index] == '/' || path[index] == ':') name = path + index + 1;
-    size = (size_t)(path + length - name);
-    for (index = 0; index < size && name[index] != '.'; index++) {}
-    size = index;
+    if (length >= sizeof(given)) return NULL;
+    memcpy(given, program, length);
+    given[length] = 0;
+    path = Game_DosFullPath(given, joined, sizeof(joined));
+    if (path[0] != 0 && path[1] == ':') path += 2;
+    while (*path == '\\' || *path == '/') path++;
+    name = path;
+    for (index = 0; path[index] != 0; index++) if (path[index] == '\\' || path[index] == '/') name = path + index + 1;
+    for (name_length = 0; name[name_length] != 0 && name[name_length] != '.'; name_length++) {}
+    if (snprintf(full, size, "C:\\%s%s", path, name[name_length] == 0 ? ".EXE" : "") >= (int)size) return NULL;
+    for (index = 0; full[index] != 0; index++)
+        full[index] = full[index] == '/' ? '\\' : (char)toupper((unsigned char)full[index]);
+
+    for (index = 0; index < sizeof(modules) / sizeof(modules[0]); index++) {
+        const char *at = modules[index].path, *in = full + 3;
+        if (at[0] == 0) continue;
+        while (*at != 0 && *in != 0 && (*at == '/' ? '\\' : toupper((unsigned char)*at)) == *in) { at++; in++; }
+        if (*at == 0 && *in == 0) return &modules[index];
+    }
     for (index = 0; index < sizeof(modules) / sizeof(modules[0]); index++)
-        if (strlen(modules[index].name) == size && !names_differ(modules[index].name, name, size)) return &modules[index];
+        if (modules[index].path[0] == 0 && strlen(modules[index].name) == name_length &&
+            !names_differ(modules[index].name, name, name_length)) return &modules[index];
     return NULL;
+}
+
+/* COMMAND.COM's CD (CHDIR) of "/C CD DIR" (also "CD..", "CD\DIR"): 1 when
+ * `command` is one, done */
+static int internal_cd(const char *command)
+{
+    const char *p = command;
+    size_t length;
+    char dir[128];
+
+    if (toupper((unsigned char)p[0]) == 'C' && toupper((unsigned char)p[1]) == 'D') p += 2;
+    else if (strlen(p) >= 5 && !names_differ(p, "CHDIR", 5)) p += 5;
+    else return 0;
+    if (*p != 0 && *p != ' ' && *p != '.' && *p != '\\' && *p != '/') return 0;
+    while (*p == ' ') p++;
+    for (length = 0; p[length] != 0 && p[length] != ' ' && p[length] != '>' && p[length] != '<' && length < sizeof(dir) - 1; length++)
+        dir[length] = p[length];
+    dir[length] = 0;
+    if (dir[0] != 0 && Game_DosChangeDir(dir) != 0) fprintf(stderr, GAME_NAME ": CD %s: invalid directory\n", dir);
+    if (trace_exec()) fprintf(stderr, "exec CD %s: C:\\%s\n", dir, Game_DosCurrentDir());
+    return 1;
 }
 
 /* The PSP of the program in a DOS block: the command tail (the args, the
  * redirections dropped), the environment of the game after it, then the
  * program's name. */
-static uint32_t make_psp(const char *name, const char *args)
+static uint32_t make_psp(const char *full, const char *args)
 {
     const uint8_t *parent = Game_DosMemBase();
     uint16_t segment, env_segment;
@@ -181,7 +227,7 @@ static uint32_t make_psp(const char *name, const char *args)
     env[used++] = 0;
     env[used++] = 1;
     env[used++] = 0;
-    snprintf((char *)env + used, 0x300 - used, "C:\\%s.EXE", name);
+    snprintf((char *)env + used, 0x300 - used, "%s", full);
     return address;
 }
 #endif
@@ -192,7 +238,7 @@ int Game_DosExec(Game_DosRegs *regs)
     const char *path = (const char *)GAME_GUEST32_TO_PTR(regs->edx);
     const uint8_t *block = (const uint8_t *)GAME_GUEST32_TO_PTR(regs->ebx);
     const struct exe_module *module;
-    char tail[128], program[128];
+    char tail[128], program[128], full[260];
     const char *args;
     uint32_t tail_address, psp, parent_psp, esp_child;
     const uint8_t *tail_data;
@@ -213,7 +259,7 @@ int Game_DosExec(Game_DosRegs *regs)
     tail[length] = 0;
     if (trace_exec()) fprintf(stderr, "exec %s [%s]\n", path, tail);
 
-    module = module_of(path, strlen(path));
+    module = module_of(path, strlen(path), full, sizeof(full));
     args = tail;
     if (module == NULL) {
         /* COMMAND.COM /C NAME args */
@@ -225,11 +271,17 @@ int Game_DosExec(Game_DosRegs *regs)
             if ((p[0] == '/' || p[0] == '-') && toupper((unsigned char)p[1]) == 'C') {
                 p += 2;
                 while (*p == ' ') p++;
+                if (internal_cd(p)) {
+                    exec_code = 0;
+                    regs->eax &= 0xffff0000u;
+                    Game_DosSetCarry(regs, 0);
+                    return 1;
+                }
                 for (end = p; *end != 0 && *end != ' ' && *end != '>' && *end != '<'; end++) {}
                 length = (size_t)(end - p) < sizeof(program) - 1 ? (size_t)(end - p) : sizeof(program) - 1;
                 memcpy(program, p, length);
                 program[length] = 0;
-                module = module_of(program, length);
+                module = module_of(program, length, full, sizeof(full));
                 args = end;
             }
         }
@@ -240,7 +292,7 @@ int Game_DosExec(Game_DosRegs *regs)
         return 1;
     }
 
-    psp = make_psp(module->name, args);
+    psp = make_psp(full, args);
     if (psp == 0) {
         Game_DosError(regs, 8);
         return 1;
