@@ -72,6 +72,11 @@ uint32_t CCALL IDirectDraw2_SetDisplayMode_c(struct IDirectDraw_c *lpThis, uint3
 uint32_t CCALL IDirectDraw_GetAvailableVidMem_c(struct IDirectDraw_c *lpThis, void * lpDDSCaps, uint32_t * lpdwTotal, uint32_t * lpdwFree);
 uint32_t CCALL IDirectDraw_WaitForVerticalBlank_c(struct IDirectDraw_c *lpThis, uint32_t param1, void * param2);
 
+uint32_t CCALL IDirectDraw_GetSurfaceFromDC_c(struct IDirectDraw_c *lpThis, void * hdc, PTR32(void)* lplpDDSurface);
+uint32_t CCALL IDirectDraw_RestoreAllSurfaces_c(struct IDirectDraw_c *lpThis);
+uint32_t CCALL IDirectDraw_TestCooperativeLevel_c(struct IDirectDraw_c *lpThis);
+uint32_t CCALL IDirectDraw_GetDeviceIdentifier_c(struct IDirectDraw_c *lpThis, void * lpdddi, uint32_t dwFlags);
+
 uint32_t CCALL IDirectDrawSurface_QueryInterface_c(struct IDirectDrawSurface_c *lpThis, void * riid, PTR32(void)* ppvObj);
 uint32_t CCALL IDirectDrawSurface_AddRef_c(struct IDirectDrawSurface_c *lpThis);
 uint32_t CCALL IDirectDrawSurface_Release_c(struct IDirectDrawSurface_c *lpThis);
@@ -112,6 +117,11 @@ uint32_t CCALL IDirectDrawSurface_GetDDInterface_c(struct IDirectDrawSurface_c *
 uint32_t CCALL IDirectDrawSurface_PageLock_c(struct IDirectDrawSurface_c *lpThis, uint32_t dwFlags);
 uint32_t CCALL IDirectDrawSurface_PageUnlock_c(struct IDirectDrawSurface_c *lpThis, uint32_t dwFlags);
 uint32_t CCALL IDirectDrawSurface_SetSurfaceDesc_c(struct IDirectDrawSurface_c *lpThis, struct _ddsurfacedesc *lpDDSD, uint32_t dwFlags);
+uint32_t CCALL IDirectDrawSurface_SetPrivateData_c(struct IDirectDrawSurface_c *lpThis, void * guidTag, void * lpData, uint32_t cbSize, uint32_t dwFlags);
+uint32_t CCALL IDirectDrawSurface_GetPrivateData_c(struct IDirectDrawSurface_c *lpThis, void * guidTag, void * lpBuffer, uint32_t * lpcbBufferSize);
+uint32_t CCALL IDirectDrawSurface_FreePrivateData_c(struct IDirectDrawSurface_c *lpThis, void * guidTag);
+uint32_t CCALL IDirectDrawSurface_GetUniquenessValue_c(struct IDirectDrawSurface_c *lpThis, uint32_t * lpValue);
+uint32_t CCALL IDirectDrawSurface_ChangeUniquenessValue_c(struct IDirectDrawSurface_c *lpThis);
 
 uint32_t CCALL IDirectDrawClipper_QueryInterface_c(struct IDirectDrawClipper_c *lpThis, void * riid, PTR32(void)* ppvObj);
 uint32_t CCALL IDirectDrawClipper_AddRef_c(struct IDirectDrawClipper_c *lpThis);

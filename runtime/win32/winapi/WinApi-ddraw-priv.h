@@ -39,8 +39,9 @@ struct IDirectDraw_c {
     SDL_Window *Window;             /* the window of Winapi_ScreenOpenGL, once a mode is set */
     uint32_t width, height, bpp;
     struct IDirectDrawSurface_c *Primary;
-    struct IDirectDraw_c *base;     /* IDirectDraw2 proxy only: the object it stands for */
+    struct IDirectDraw_c *base;     /* IDirectDraw2/IDirectDraw4 proxy only: the object it stands for */
     struct IDirectDraw_c *proxy;    /* the IDirectDraw2 proxy of this object, once asked for */
+    struct IDirectDraw_c *proxy4;   /* the IDirectDraw4 proxy of this object, once asked for */
 };
 
 /* the object a method works on: a program that asked for IDirectDraw2 holds the proxy */
@@ -82,6 +83,10 @@ struct IDirectDrawSurface_c {
     void *d3dtex;                   /* its IDirect3DTexture2 object, once asked for (WinApi-d3d.c) */
     uint32_t texture_gen;           /* counts the changes of a texture's pixels and palette */
     uint32_t rmask, gmask, bmask, amask;    /* the channels of a 16 bit surface made with a pixel format */
+    int dx6;                        /* made by IDirectDraw4: an IDirectDrawSurface4 (DDSURFACEDESC2, DDSCAPS2) */
+    uint8_t private_guid[16];       /* the one item of SetPrivateData (IDirectDrawSurface4) */
+    void *private_data;
+    uint32_t private_size;
 };
 
 uint32_t Winapi_DDrawCopyLevels(struct IDirectDrawSurface_c *dst, struct IDirectDrawSurface_c *src);

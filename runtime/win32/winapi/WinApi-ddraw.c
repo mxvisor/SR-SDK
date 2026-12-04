@@ -249,6 +249,15 @@ typedef struct _ddsurfacedesc {
     ddscaps ddsCaps;
 } ddsurfacedesc, *lpddsurfacedesc;
 
+/* DDSURFACEDESC2 (DirectDraw 4) is DDSURFACEDESC with a longer tail: ddsCaps is a
+ * DDSCAPS2 (its dwCaps where the old one is), then dwTextureStage */
+#define DDSURFACEDESC_SIZE 108
+#define DDSURFACEDESC2_SIZE 124
+#define DescSizeOk(size) (((size) == DDSURFACEDESC_SIZE) || ((size) == DDSURFACEDESC2_SIZE))
+
+/* the IDirectDraw4 proxy, the one that makes DirectDraw 4 surfaces */
+#define IsDD4(p) (((p) != NULL) && ((p)->base != NULL) && ((p)->base->proxy4 == (p)))
+
 typedef struct _ddbltfx
 {
     uint32_t dwSize;
@@ -306,6 +315,8 @@ typedef struct _ddbltfx
 #define DDWAITVB_BLOCKEND                       0x00000004
 #define DDERR_GENERIC                           ((uint32_t)0x80004005L)
 #define DDERR_NOTFOUND                          MAKE_DDHRESULT( 1 )
+#define DDERR_MOREDATA                          MAKE_DDHRESULT( 690 )
+#define DDSPD_IUNKNOWNPOINTER                   0x00000004
 
 #define DDSCL_NORMAL                            0x00000008l
 #define DDSCL_ALLOWREBOOT                       0x00000002l
@@ -382,7 +393,9 @@ void Winapi_DestroyDirectDrawWindow(void)
 
 extern uint32_t IDirectDrawVtbl_asm2c;
 extern uint32_t IDirectDraw2Vtbl_asm2c;
+extern uint32_t IDirectDraw4Vtbl_asm2c;
 extern uint32_t IDirectDrawSurfaceVtbl_asm2c;
+extern uint32_t IDirectDrawSurface4Vtbl_asm2c;
 extern uint32_t IDirectDrawPaletteVtbl_asm2c;
 extern uint32_t IDirectDrawClipperVtbl_asm2c;
 
@@ -549,6 +562,7 @@ static struct IDirectDrawSurface_c *NewSurface(struct IDirectDraw_c *dd, uint32_
 static void FreeSurface(struct IDirectDrawSurface_c *s)
 {
     if (front_locked == s) front_locked = NULL;
+    if (s->private_data != NULL) free(s->private_data);
     if (s->palette != NULL) s->palette->RefCount--;
     if (s->clipper != NULL) s->clipper->RefCount--;
     if (s->zsurf != NULL) IDirectDrawSurface_Release_c(s->zsurf);
@@ -888,6 +902,7 @@ uint32_t CCALL DirectDrawEnumerateA_c(uint32_t callback, uint32_t context)
 
 static const uint8_t IID_IDirectDraw[16] = { 0x80, 0xdb, 0x14, 0x6c, 0x33, 0xa7, 0xce, 0x11, 0xa5, 0x21, 0x00, 0x20, 0xaf, 0x0b, 0xe5, 0x60 };
 static const uint8_t IID_IDirectDraw2[16] = { 0xe0, 0xf3, 0xa6, 0xb3, 0x43, 0x2b, 0xcf, 0x11, 0xa2, 0xde, 0x00, 0xaa, 0x00, 0xb9, 0x33, 0x56 };
+static const uint8_t IID_IDirectDraw4[16] = { 0x9a, 0x50, 0x59, 0x9c, 0xbd, 0x39, 0xd1, 0x11, 0x8c, 0x4a, 0x00, 0xc0, 0x4f, 0xd9, 0x30, 0xc5 };
 
 uint32_t CCALL IDirectDraw_QueryInterface_c(struct IDirectDraw_c *lpThis, void * riid, PTR32(void)* ppvObj)
 {
@@ -920,6 +935,30 @@ uint32_t CCALL IDirectDraw_QueryInterface_c(struct IDirectDraw_c *lpThis, void *
         *ppvObj = (void *)lpThis->proxy;
         return DD_OK;
     }
+    if ((lpThis != NULL) && (riid != NULL) && (memcmp(riid, IID_IDirectDraw4, 16) == 0))
+    {
+        /* IDirectDraw4 (DirectX 6) is IDirectDraw2 plus GetSurfaceFromDC, RestoreAllSurfaces,
+         * TestCooperativeLevel and GetDeviceIdentifier.  The first 24 methods are the same,
+         * so its own object shares the implementation of the DD2 proxy. */
+        if (lpThis->proxy4 == NULL)
+        {
+            lpThis->proxy4 = (struct IDirectDraw_c *)x86_malloc(sizeof(struct IDirectDraw_c));
+            if (lpThis->proxy4 == NULL) { *ppvObj = (void *)NULL; return DDERR_OUTOFMEMORY; }
+            memset(lpThis->proxy4, 0, sizeof(struct IDirectDraw_c));
+            lpThis->proxy4->lpVtbl = &IDirectDraw4Vtbl_asm2c;
+            lpThis->proxy4->base = lpThis;
+            lpThis->proxy4->RefCount = 1;
+        }
+        else
+        {
+            lpThis->proxy4->RefCount++;
+        }
+        /* the DD4 interface has its own count and keeps the DirectDraw object alive:
+         * a program may release the IDirectDraw it got from DirectDrawCreate and go on
+         * with the IDirectDraw4 */
+        *ppvObj = (void *)lpThis->proxy4;
+        return DD_OK;
+    }
     if ((lpThis != NULL) && (riid != NULL) && Winapi_D3dQuery(lpThis, riid, (uint32_t *)ppvObj))
     {
         return DD_OK;
@@ -930,6 +969,11 @@ uint32_t CCALL IDirectDraw_QueryInterface_c(struct IDirectDraw_c *lpThis, void *
 
 uint32_t CCALL IDirectDraw_AddRef_c(struct IDirectDraw_c *lpThis)
 {
+    if ((lpThis != NULL) && (lpThis->base != NULL) && (lpThis->base->proxy4 == lpThis))
+    {
+        lpThis->RefCount++;
+        return lpThis->RefCount;
+    }
     lpThis = DDBase(lpThis);
     if (lpThis == NULL) return 0;
     lpThis->RefCount++;
@@ -938,12 +982,40 @@ uint32_t CCALL IDirectDraw_AddRef_c(struct IDirectDraw_c *lpThis)
 
 uint32_t CCALL IDirectDraw_Release_c(struct IDirectDraw_c *lpThis)
 {
+    if (lpThis == NULL) return 0;
+
+    /* the IDirectDraw4 interface: a count of its own, it keeps the DirectDraw object
+     * it stands for alive (the program may release the IDirectDraw it came from) */
+    if ((lpThis->base != NULL) && (lpThis->base->proxy4 == lpThis))
+    {
+        struct IDirectDraw_c *base = lpThis->base;
+        lpThis->RefCount--;
+        if (lpThis->RefCount == 0)
+        {
+            base->proxy4 = NULL;
+            x86_free(lpThis);
+            if (base->RefCount == 0)
+            {
+                if (winapi_dd_screen == base) winapi_dd_screen = NULL;
+                base->Window = NULL;
+                x86_free(base->proxy);
+                x86_free(base);
+            }
+            return 0;
+        }
+        return lpThis->RefCount;
+    }
+
     lpThis = DDBase(lpThis);
     if (lpThis == NULL) return 0;
 
     lpThis->RefCount--;
     if (lpThis->RefCount == 0)
     {
+        /* the IDirectDraw4 interface still stands for it: keep the object (and the
+         * proxy), the DD4 release frees it */
+        if (lpThis->proxy4 != NULL) return 0;
+
         if (winapi_dd_screen == lpThis) winapi_dd_screen = NULL;
         /* the window is the screen's, Winapi_ScreenOpenGL keeps it and the next display mode
          * shows it again: a program that releases DirectDraw between modes (from a thread that
@@ -1032,9 +1104,34 @@ uint32_t CCALL IDirectDraw_CreatePalette_c(struct IDirectDraw_c *lpThis, uint32_
     return DD_OK;
 }
 
+static void SetDx6(struct IDirectDrawSurface_c *s)
+{
+    for (; s != NULL; s = s->lpmip)
+    {
+        s->dx6 = 1;
+        s->lpVtbl = &IDirectDrawSurface4Vtbl_asm2c;
+        if (s->lpBackbuffer != NULL) SetDx6(s->lpBackbuffer);
+    }
+}
+
+static uint32_t CreateSurface(struct IDirectDraw_c *lpThis, struct _ddsurfacedesc *lpDDSurfaceDesc, PTR32(struct IDirectDrawSurface_c)* lplpDDSurface, void * pUnkOuter);
+
 uint32_t CCALL IDirectDraw_CreateSurface_c(struct IDirectDraw_c *lpThis, struct _ddsurfacedesc *lpDDSurfaceDesc, PTR32(struct IDirectDrawSurface_c)* lplpDDSurface, void * pUnkOuter)
 {
-    lpThis = DDBase(lpThis);
+    int dd4 = IsDD4(lpThis);
+    uint32_t ret;
+
+    if ((lpDDSurfaceDesc != NULL) && (lpDDSurfaceDesc->dwSize != (dd4 ? DDSURFACEDESC2_SIZE : DDSURFACEDESC_SIZE)))
+    {
+        return DDERR_INVALIDPARAMS;
+    }
+    ret = CreateSurface(DDBase(lpThis), lpDDSurfaceDesc, lplpDDSurface, pUnkOuter);
+    if ((ret == DD_OK) && dd4) SetDx6((struct IDirectDrawSurface_c *)(void *)*lplpDDSurface);
+    return ret;
+}
+
+static uint32_t CreateSurface(struct IDirectDraw_c *lpThis, struct _ddsurfacedesc *lpDDSurfaceDesc, PTR32(struct IDirectDrawSurface_c)* lplpDDSurface, void * pUnkOuter)
+{
     struct IDirectDrawSurface_c *s;
     uint32_t width, height, bpp;
 
@@ -1047,7 +1144,7 @@ uint32_t CCALL IDirectDraw_CreateSurface_c(struct IDirectDraw_c *lpThis, struct 
         return DDERR_INVALIDPARAMS;
     }
 
-    if ((lpDDSurfaceDesc->dwSize != 108) || ((lpDDSurfaceDesc->dwFlags & DDSD_CAPS) == 0))
+    if ((lpDDSurfaceDesc->dwFlags & DDSD_CAPS) == 0)
     {
         return DDERR_INVALIDPARAMS;
     }
@@ -1166,6 +1263,8 @@ uint32_t CCALL IDirectDraw_DuplicateSurface_c(struct IDirectDraw_c *lpThis, stru
 
 uint32_t CCALL IDirectDraw_EnumDisplayModes_c(struct IDirectDraw_c *lpThis, uint32_t /*dwFlags*/, void * /*lpDDSurfaceDesc*/, void * lpContext, void * lpEnumModesCallback)
 {
+    /* IDirectDraw4 hands DDSURFACEDESC2 to the callback */
+    uint32_t size = IsDD4(lpThis) ? DDSURFACEDESC2_SIZE : DDSURFACEDESC_SIZE;
     lpThis = DDBase(lpThis);
     struct _ddsurfacedesc *desc;
     uint32_t i, n, args[2];
@@ -1175,7 +1274,7 @@ uint32_t CCALL IDirectDraw_EnumDisplayModes_c(struct IDirectDraw_c *lpThis, uint
 
     if ((lpThis == NULL) || (lpEnumModesCallback == NULL)) return DDERR_INVALIDPARAMS;
 
-    desc = (struct _ddsurfacedesc *)x86_malloc(sizeof(struct _ddsurfacedesc));
+    desc = (struct _ddsurfacedesc *)x86_malloc(DDSURFACEDESC2_SIZE);
     if (desc == NULL) return DDERR_OUTOFMEMORY;
 
     for (i = 0, n = 0; ; i++)
@@ -1185,8 +1284,8 @@ uint32_t CCALL IDirectDraw_EnumDisplayModes_c(struct IDirectDraw_c *lpThis, uint
         if (i < base) mode = display_modes[i];
         else if (wide && (i < base + sizeof(wide_modes) / sizeof(wide_modes[0]))) mode = wide_modes[i - base];
         else break;
-        memset(desc, 0, sizeof(*desc));
-        desc->dwSize = sizeof(*desc);
+        memset(desc, 0, DDSURFACEDESC2_SIZE);
+        desc->dwSize = size;
         desc->dwFlags = DDSD_HEIGHT | DDSD_WIDTH | DDSD_PITCH | DDSD_PIXELFORMAT;
         desc->dwWidth = mode[0];
         desc->dwHeight = mode[1];
@@ -1261,11 +1360,14 @@ uint32_t CCALL IDirectDraw_GetDisplayMode_c(struct IDirectDraw_c *lpThis, void *
     lpThis = DDBase(lpThis);
     struct _ddsurfacedesc *desc = (struct _ddsurfacedesc *)param1;
 
-    if ((lpThis == NULL) || (desc == NULL) || (desc->dwSize != 108)) return DDERR_INVALIDPARAMS;
+    uint32_t size;
+
+    if ((lpThis == NULL) || (desc == NULL) || !DescSizeOk(desc->dwSize)) return DDERR_INVALIDPARAMS;
     if (lpThis->width == 0) return DDERR_GENERIC;    /* no mode set */
 
-    memset(desc, 0, sizeof(*desc));
-    desc->dwSize = sizeof(*desc);
+    size = desc->dwSize;
+    memset(desc, 0, size);
+    desc->dwSize = size;
     desc->dwFlags = DDSD_HEIGHT | DDSD_WIDTH | DDSD_PITCH | DDSD_PIXELFORMAT;
     desc->dwWidth = lpThis->width;
     desc->dwHeight = lpThis->height;
@@ -1333,9 +1435,10 @@ uint32_t CCALL IDirectDraw_RestoreDisplayMode_c(struct IDirectDraw_c *lpThis)
     return DD_OK;
 }
 
-uint32_t CCALL IDirectDraw_SetCooperativeLevel_c(struct IDirectDraw_c *lpThis, void * /*hWnd*/, uint32_t /*dwFlags*/)
+uint32_t CCALL IDirectDraw_SetCooperativeLevel_c(struct IDirectDraw_c *lpThis, void * hWnd, uint32_t dwFlags)
 {
     lpThis = DDBase(lpThis);
+    (void)hWnd; (void)dwFlags;
 #if DEBUG_DDRAW
     eprintf("IDirectDraw_SetCooperativeLevel: 0x%" PRIxPTR ", 0x%" PRIxPTR ", 0x%x\n", (uintptr_t)lpThis, (uintptr_t)hWnd, dwFlags);
 #endif
@@ -1401,6 +1504,47 @@ uint32_t CCALL IDirectDraw_GetAvailableVidMem_c(struct IDirectDraw_c *lpThis, vo
     return DD_OK;
 }
 
+/* ---- IDirectDraw4 (DirectX 6) ---- */
+
+uint32_t CCALL IDirectDraw_GetSurfaceFromDC_c(struct IDirectDraw_c *lpThis, void * hdc, PTR32(void)* lplpDDSurface)
+{
+    lpThis = DDBase(lpThis);
+    (void)hdc;
+    if (lplpDDSurface != NULL) *lplpDDSurface = (void *)NULL;
+    return DDERR_NOTFOUND;
+}
+
+uint32_t CCALL IDirectDraw_RestoreAllSurfaces_c(struct IDirectDraw_c *lpThis)
+{
+    lpThis = DDBase(lpThis);
+    (void)lpThis;
+    return DD_OK;
+}
+
+uint32_t CCALL IDirectDraw_TestCooperativeLevel_c(struct IDirectDraw_c *lpThis)
+{
+    lpThis = DDBase(lpThis);
+    (void)lpThis;
+    return DD_OK;
+}
+
+/* DDDEVICEIDENTIFIER: the driver and its version, as a program that shows the renderer
+ * reads them.  The device is the port's: no vendor or device id, a zeroed GUID. */
+uint32_t CCALL IDirectDraw_GetDeviceIdentifier_c(struct IDirectDraw_c *lpThis, void * lpdddi, uint32_t dwFlags)
+{
+    uint8_t *d = (uint8_t *)lpdddi;
+
+    lpThis = DDBase(lpThis);
+    (void)lpThis; (void)dwFlags;
+    if (d == NULL) return DDERR_INVALIDPARAMS;
+    memset(d, 0, 1064);     /* DDDEVICEIDENTIFIER */
+    strncpy((char *)d, "display", 511);             /* szDriver[512] */
+    strncpy((char *)d + 512, "SDL2 / OpenGL", 511); /* szDescription[512] */
+    /* liDriverVersion (1024), dwVendorId/dwDeviceId/dwSubSysId/dwRevision (1032..1047)
+     * and guidDeviceIdentifier (1048) stay zero: the port names no vendor. */
+    return DD_OK;
+}
+
 uint32_t CCALL IDirectDraw_WaitForVerticalBlank_c(struct IDirectDraw_c *lpThis, uint32_t dwFlags, void * /*hEvent*/)
 {
     lpThis = DDBase(lpThis);
@@ -1417,6 +1561,7 @@ uint32_t CCALL IDirectDraw_WaitForVerticalBlank_c(struct IDirectDraw_c *lpThis, 
 static const uint8_t IID_IDirectDrawSurface[16] = { 0x81, 0xdb, 0x14, 0x6c, 0x33, 0xa7, 0xce, 0x11, 0xa5, 0x21, 0x00, 0x20, 0xaf, 0x0b, 0xe5, 0x60 };
 static const uint8_t IID_IDirectDrawSurface2[16] = { 0x85, 0x58, 0x80, 0x57, 0xec, 0x6e, 0xcf, 0x11, 0x94, 0x41, 0xa8, 0x23, 0x03, 0xc1, 0x0e, 0x27 };
 static const uint8_t IID_IDirectDrawSurface3[16] = { 0x00, 0x4e, 0x04, 0xda, 0xb2, 0x69, 0xd0, 0x11, 0xa1, 0xd5, 0x00, 0xaa, 0x00, 0xb8, 0xdf, 0xbb };
+static const uint8_t IID_IDirectDrawSurface4[16] = { 0x30, 0x86, 0x2b, 0x0b, 0x35, 0xad, 0xd0, 0x11, 0x8e, 0xa6, 0x00, 0x60, 0x97, 0x97, 0xea, 0x5b };
 
 uint32_t CCALL IDirectDrawSurface_QueryInterface_c(struct IDirectDrawSurface_c *lpThis, void * riid, PTR32(void)* ppvObj)
 {
@@ -1427,6 +1572,14 @@ uint32_t CCALL IDirectDrawSurface_QueryInterface_c(struct IDirectDrawSurface_c *
     {
         /* the later interfaces only add GetDDInterface, PageLock, PageUnlock (2) and
          * SetSurfaceDesc (3) at the end of the vtable: one object serves all three */
+        lpThis->RefCount++;
+        *ppvObj = (void *)lpThis;
+        return DD_OK;
+    }
+    /* a surface of IDirectDraw4 is an IDirectDrawSurface4 (and only that: the descs it
+     * takes are DDSURFACEDESC2) */
+    if ((lpThis != NULL) && (riid != NULL) && lpThis->dx6 && (memcmp(riid, IID_IDirectDrawSurface4, 16) == 0))
+    {
         lpThis->RefCount++;
         *ppvObj = (void *)lpThis;
         return DD_OK;
@@ -1677,13 +1830,13 @@ uint32_t CCALL IDirectDrawSurface_EnumAttachedSurfaces_c(struct IDirectDrawSurfa
     if (lpThis->lpmip != NULL) attached[count++] = lpThis->lpmip;
     if (count == 0) return DD_OK;
 
-    desc = (struct _ddsurfacedesc *)x86_malloc(sizeof(struct _ddsurfacedesc));
+    desc = (struct _ddsurfacedesc *)x86_malloc(DDSURFACEDESC2_SIZE);
     if (desc == NULL) return DDERR_OUTOFMEMORY;
 
     for (i = 0; i < count; i++)
     {
-        memset(desc, 0, sizeof(*desc));
-        desc->dwSize = sizeof(*desc);
+        memset(desc, 0, DDSURFACEDESC2_SIZE);
+        desc->dwSize = lpThis->dx6 ? DDSURFACEDESC2_SIZE : DDSURFACEDESC_SIZE;
         GetSurfaceDesc(attached[i], desc);
         /* not the front buffer through the ring: a chain of more back buffers than the one
          * made here (MGL asks for triple buffering) would have one more back buffer there,
@@ -1779,6 +1932,8 @@ uint32_t CCALL IDirectDrawSurface_GetCaps_c(struct IDirectDrawSurface_c *lpThis,
     if (lpThis->backbuffer) caps->dwCaps |= DDSCAPS_FLIP | DDSCAPS_COMPLEX;
     if (lpThis->lpmip != NULL) caps->dwCaps |= DDSCAPS_MIPMAP | DDSCAPS_COMPLEX;
     else if (lpThis->mip_base != NULL) caps->dwCaps |= DDSCAPS_MIPMAP;
+    /* IDirectDrawSurface4: a DDSCAPS2 */
+    if (lpThis->dx6) memset((uint8_t *)caps + 4, 0, 12);
     return DD_OK;
 }
 
@@ -1871,10 +2026,12 @@ uint32_t CCALL IDirectDrawSurface_GetPixelFormat_c(struct IDirectDrawSurface_c *
 
 static uint32_t GetSurfaceDesc(struct IDirectDrawSurface_c *lpThis, struct _ddsurfacedesc *lpDDSurfaceDesc)
 {
-    if (lpDDSurfaceDesc->dwSize != 108)
+    if (!DescSizeOk(lpDDSurfaceDesc->dwSize))
     {
         return DDERR_INVALIDPARAMS;
     }
+    /* the tail of DDSURFACEDESC2: dwCaps2..4 of DDSCAPS2 and dwTextureStage */
+    if (lpDDSurfaceDesc->dwSize == DDSURFACEDESC2_SIZE) memset((uint8_t *)lpDDSurfaceDesc + DDSURFACEDESC_SIZE, 0, DDSURFACEDESC2_SIZE - DDSURFACEDESC_SIZE);
 
     lpDDSurfaceDesc->dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PITCH | DDSD_PIXELFORMAT;
     lpDDSurfaceDesc->dwHeight = lpThis->height;
@@ -2089,8 +2246,12 @@ uint32_t CCALL IDirectDrawSurface_UpdateOverlayZOrder_c(struct IDirectDrawSurfac
 uint32_t CCALL IDirectDrawSurface_GetDDInterface_c(struct IDirectDrawSurface_c *lpThis, PTR32(void)* lplpDD)
 {
     if ((lpThis == NULL) || (lplpDD == NULL)) return DDERR_INVALIDPARAMS;
-    IDirectDraw_AddRef_c(lpThis->dd);
-    *lplpDD = (void *)lpThis->dd;
+    {
+        struct IDirectDraw_c *dd = (lpThis->dx6 && (lpThis->dd->proxy4 != NULL)) ? lpThis->dd->proxy4 : lpThis->dd;
+
+        IDirectDraw_AddRef_c(dd);
+        *lplpDD = (void *)dd;
+    }
     return DD_OK;
 }
 
@@ -2118,6 +2279,65 @@ uint32_t CCALL IDirectDrawSurface_SetSurfaceDesc_c(struct IDirectDrawSurface_c *
 
     lpThis->pixels = (uint8_t *)(void *)lpDDSD->lpSurface;
     if ((lpDDSD->dwFlags & DDSD_PITCH) && (lpDDSD->lPitch > 0)) lpThis->pitch = (uint32_t)lpDDSD->lPitch;
+    lpThis->texture_gen++;
+    return DD_OK;
+}
+
+/* IDirectDrawSurface4: the private data of a surface, one item (a copy of the bytes;
+ * DDSPD_IUNKNOWNPOINTER is not supported) */
+uint32_t CCALL IDirectDrawSurface_SetPrivateData_c(struct IDirectDrawSurface_c *lpThis, void * guidTag, void * lpData, uint32_t cbSize, uint32_t dwFlags)
+{
+    void *copy;
+
+    if ((lpThis == NULL) || (guidTag == NULL) || ((lpData == NULL) && (cbSize != 0))) return DDERR_INVALIDPARAMS;
+    if (dwFlags & DDSPD_IUNKNOWNPOINTER) return DDERR_UNSUPPORTED;
+    if ((lpThis->private_data != NULL) && (memcmp(lpThis->private_guid, guidTag, 16) != 0)) return DDERR_OUTOFMEMORY;
+
+    copy = malloc(cbSize ? cbSize : 1);
+    if (copy == NULL) return DDERR_OUTOFMEMORY;
+    if (cbSize) memcpy(copy, lpData, cbSize);
+    if (lpThis->private_data != NULL) free(lpThis->private_data);
+    memcpy(lpThis->private_guid, guidTag, 16);
+    lpThis->private_data = copy;
+    lpThis->private_size = cbSize;
+    return DD_OK;
+}
+
+uint32_t CCALL IDirectDrawSurface_GetPrivateData_c(struct IDirectDrawSurface_c *lpThis, void * guidTag, void * lpBuffer, uint32_t * lpcbBufferSize)
+{
+    if ((lpThis == NULL) || (guidTag == NULL) || (lpcbBufferSize == NULL)) return DDERR_INVALIDPARAMS;
+    if ((lpThis->private_data == NULL) || (memcmp(lpThis->private_guid, guidTag, 16) != 0)) return DDERR_NOTFOUND;
+    if ((lpBuffer == NULL) || (*lpcbBufferSize < lpThis->private_size))
+    {
+        *lpcbBufferSize = lpThis->private_size;
+        return DDERR_MOREDATA;
+    }
+    memcpy(lpBuffer, lpThis->private_data, lpThis->private_size);
+    *lpcbBufferSize = lpThis->private_size;
+    return DD_OK;
+}
+
+uint32_t CCALL IDirectDrawSurface_FreePrivateData_c(struct IDirectDrawSurface_c *lpThis, void * guidTag)
+{
+    if ((lpThis == NULL) || (guidTag == NULL)) return DDERR_INVALIDPARAMS;
+    if ((lpThis->private_data == NULL) || (memcmp(lpThis->private_guid, guidTag, 16) != 0)) return DDERR_NOTFOUND;
+    free(lpThis->private_data);
+    lpThis->private_data = NULL;
+    lpThis->private_size = 0;
+    return DD_OK;
+}
+
+/* the uniqueness value changes with the pixels and the palette: the change count of the texture */
+uint32_t CCALL IDirectDrawSurface_GetUniquenessValue_c(struct IDirectDrawSurface_c *lpThis, uint32_t * lpValue)
+{
+    if ((lpThis == NULL) || (lpValue == NULL)) return DDERR_INVALIDPARAMS;
+    *lpValue = lpThis->texture_gen;
+    return DD_OK;
+}
+
+uint32_t CCALL IDirectDrawSurface_ChangeUniquenessValue_c(struct IDirectDrawSurface_c *lpThis)
+{
+    if (lpThis == NULL) return DDERR_INVALIDPARAMS;
     lpThis->texture_gen++;
     return DD_OK;
 }

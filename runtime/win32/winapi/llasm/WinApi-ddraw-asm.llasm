@@ -52,6 +52,10 @@ func IDirectDraw_SetDisplayMode_c *lpThis, param1, param2, param3
 func IDirectDraw2_SetDisplayMode_c *lpThis, param1, param2, param3, param4, param5
 func IDirectDraw_WaitForVerticalBlank_c *lpThis, param1, *param2
 func IDirectDraw_GetAvailableVidMem_c *lpThis, *lpDDSCaps, *lpdwTotal, *lpdwFree
+func IDirectDraw_GetSurfaceFromDC_c *lpThis, *param1, *param2
+func IDirectDraw_RestoreAllSurfaces_c *lpThis
+func IDirectDraw_TestCooperativeLevel_c *lpThis
+func IDirectDraw_GetDeviceIdentifier_c *lpThis, *param1, param2
 
 func IDirectDrawSurface_QueryInterface_c *lpThis, *riid, *ppvObj
 func IDirectDrawSurface_AddRef_c *lpThis
@@ -93,6 +97,11 @@ func IDirectDrawSurface_GetDDInterface_c *lpThis, *param1
 func IDirectDrawSurface_PageLock_c *lpThis, param1
 func IDirectDrawSurface_PageUnlock_c *lpThis, param1
 func IDirectDrawSurface_SetSurfaceDesc_c *lpThis, *param1, param2
+func IDirectDrawSurface_SetPrivateData_c *lpThis, *param1, *param2, param3, param4
+func IDirectDrawSurface_GetPrivateData_c *lpThis, *param1, *param2, *param3
+func IDirectDrawSurface_FreePrivateData_c *lpThis, *param1
+func IDirectDrawSurface_GetUniquenessValue_c *lpThis, *param1
+func IDirectDrawSurface_ChangeUniquenessValue_c *lpThis
 
 func IDirectDrawPalette_QueryInterface_c *lpThis, *riid, *ppvObj
 func IDirectDrawPalette_AddRef_c *lpThis
@@ -484,6 +493,58 @@ proc IDirectDraw_GetAvailableVidMem_asm2c public
         Call_Asm_Return 4
 
 endp ; end procedure IDirectDraw_GetAvailableVidMem_asm2c
+
+
+proc IDirectDraw_GetSurfaceFromDC_asm2c public
+
+; [esp + 3*4] = LPDIRECTDRAWSURFACE4 *param2
+; [esp + 2*4] = HDC param1
+; [esp +   4] = struct IDirectDraw4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack3 IDirectDraw_GetSurfaceFromDC_c
+
+        Call_Asm_Return 3
+
+endp ; end procedure IDirectDraw_GetSurfaceFromDC_asm2c
+
+
+proc IDirectDraw_RestoreAllSurfaces_asm2c public
+
+; [esp +   4] = struct IDirectDraw4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack1 IDirectDraw_RestoreAllSurfaces_c
+
+        Call_Asm_Return 1
+
+endp ; end procedure IDirectDraw_RestoreAllSurfaces_asm2c
+
+
+proc IDirectDraw_TestCooperativeLevel_asm2c public
+
+; [esp +   4] = struct IDirectDraw4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack1 IDirectDraw_TestCooperativeLevel_c
+
+        Call_Asm_Return 1
+
+endp ; end procedure IDirectDraw_TestCooperativeLevel_asm2c
+
+
+proc IDirectDraw_GetDeviceIdentifier_asm2c public
+
+; [esp + 3*4] = DWORD dwFlags
+; [esp + 2*4] = LPDDDEVICEIDENTIFIER param1
+; [esp +   4] = struct IDirectDraw4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack3 IDirectDraw_GetDeviceIdentifier_c
+
+        Call_Asm_Return 3
+
+endp ; end procedure IDirectDraw_GetDeviceIdentifier_asm2c
 
 
 proc IDirectDrawSurface_QueryInterface_asm2c public
@@ -1032,6 +1093,75 @@ proc IDirectDrawSurface_SetSurfaceDesc_asm2c public
 endp ; end procedure IDirectDrawSurface_SetSurfaceDesc_asm2c
 
 
+proc IDirectDrawSurface_SetPrivateData_asm2c public
+
+; [esp + 5*4] = DWORD dwFlags
+; [esp + 4*4] = DWORD cbSize
+; [esp + 3*4] = LPVOID lpData
+; [esp + 2*4] = REFGUID guidTag
+; [esp +   4] = struct IDirectDrawSurface4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack5 IDirectDrawSurface_SetPrivateData_c
+
+        Call_Asm_Return 5
+
+endp ; end procedure IDirectDrawSurface_SetPrivateData_asm2c
+
+
+proc IDirectDrawSurface_GetPrivateData_asm2c public
+
+; [esp + 4*4] = LPDWORD lpcbBufferSize
+; [esp + 3*4] = LPVOID lpBuffer
+; [esp + 2*4] = REFGUID guidTag
+; [esp +   4] = struct IDirectDrawSurface4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack4 IDirectDrawSurface_GetPrivateData_c
+
+        Call_Asm_Return 4
+
+endp ; end procedure IDirectDrawSurface_GetPrivateData_asm2c
+
+
+proc IDirectDrawSurface_FreePrivateData_asm2c public
+
+; [esp + 2*4] = REFGUID guidTag
+; [esp +   4] = struct IDirectDrawSurface4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack2 IDirectDrawSurface_FreePrivateData_c
+
+        Call_Asm_Return 2
+
+endp ; end procedure IDirectDrawSurface_FreePrivateData_asm2c
+
+
+proc IDirectDrawSurface_GetUniquenessValue_asm2c public
+
+; [esp + 2*4] = LPDWORD lpValue
+; [esp +   4] = struct IDirectDrawSurface4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack2 IDirectDrawSurface_GetUniquenessValue_c
+
+        Call_Asm_Return 2
+
+endp ; end procedure IDirectDrawSurface_GetUniquenessValue_asm2c
+
+
+proc IDirectDrawSurface_ChangeUniquenessValue_asm2c public
+
+; [esp +   4] = struct IDirectDrawSurface4 *lpThis
+; [esp      ] = return address
+
+        Call_Asm_Stack1 IDirectDrawSurface_ChangeUniquenessValue_c
+
+        Call_Asm_Return 1
+
+endp ; end procedure IDirectDrawSurface_ChangeUniquenessValue_asm2c
+
+
 
 proc IDirectDrawPalette_QueryInterface_asm2c public
 
@@ -1253,6 +1383,37 @@ daddr IDirectDraw2_SetDisplayMode_asm2c
 daddr IDirectDraw_WaitForVerticalBlank_asm2c
 daddr IDirectDraw_GetAvailableVidMem_asm2c
 
+; IDirectDraw4: the same methods as IDirectDraw2, plus the four of DirectDraw4
+dlabel IDirectDraw4Vtbl_asm2c global
+daddr IDirectDraw_QueryInterface_asm2c
+daddr IDirectDraw_AddRef_asm2c
+daddr IDirectDraw_Release_asm2c
+daddr IDirectDraw_Compact_asm2c
+daddr IDirectDraw_CreateClipper_asm2c
+daddr IDirectDraw_CreatePalette_asm2c
+daddr IDirectDraw_CreateSurface_asm2c
+daddr IDirectDraw_DuplicateSurface_asm2c
+daddr IDirectDraw_EnumDisplayModes_asm2c
+daddr IDirectDraw_EnumSurfaces_asm2c
+daddr IDirectDraw_FlipToGDISurface_asm2c
+daddr IDirectDraw_GetCaps_asm2c
+daddr IDirectDraw_GetDisplayMode_asm2c
+daddr IDirectDraw_GetFourCCCodes_asm2c
+daddr IDirectDraw_GetGDISurface_asm2c
+daddr IDirectDraw_GetMonitorFrequency_asm2c
+daddr IDirectDraw_GetScanLine_asm2c
+daddr IDirectDraw_GetVerticalBlankStatus_asm2c
+daddr IDirectDraw_Initialize_asm2c
+daddr IDirectDraw_RestoreDisplayMode_asm2c
+daddr IDirectDraw_SetCooperativeLevel_asm2c
+daddr IDirectDraw2_SetDisplayMode_asm2c
+daddr IDirectDraw_WaitForVerticalBlank_asm2c
+daddr IDirectDraw_GetAvailableVidMem_asm2c
+daddr IDirectDraw_GetSurfaceFromDC_asm2c
+daddr IDirectDraw_RestoreAllSurfaces_asm2c
+daddr IDirectDraw_TestCooperativeLevel_asm2c
+daddr IDirectDraw_GetDeviceIdentifier_asm2c
+
 dlabel IDirectDrawSurfaceVtbl_asm2c global
 daddr IDirectDrawSurface_QueryInterface_asm2c
 daddr IDirectDrawSurface_AddRef_asm2c
@@ -1296,6 +1457,56 @@ daddr IDirectDrawSurface_PageLock_asm2c
 daddr IDirectDrawSurface_PageUnlock_asm2c
 ; IDirectDrawSurface3
 daddr IDirectDrawSurface_SetSurfaceDesc_asm2c
+
+; IDirectDrawSurface4: the methods of IDirectDrawSurface3, plus the five of DirectDraw 4
+dlabel IDirectDrawSurface4Vtbl_asm2c global
+daddr IDirectDrawSurface_QueryInterface_asm2c
+daddr IDirectDrawSurface_AddRef_asm2c
+daddr IDirectDrawSurface_Release_asm2c
+daddr IDirectDrawSurface_AddAttachedSurface_asm2c
+daddr IDirectDrawSurface_AddOverlayDirtyRect_asm2c
+daddr IDirectDrawSurface_Blt_asm2c
+daddr IDirectDrawSurface_BltBatch_asm2c
+daddr IDirectDrawSurface_BltFast_asm2c
+daddr IDirectDrawSurface_DeleteAttachedSurface_asm2c
+daddr IDirectDrawSurface_EnumAttachedSurfaces_asm2c
+daddr IDirectDrawSurface_EnumOverlayZOrders_asm2c
+daddr IDirectDrawSurface_Flip_asm2c
+daddr IDirectDrawSurface_GetAttachedSurface_asm2c
+daddr IDirectDrawSurface_GetBltStatus_asm2c
+daddr IDirectDrawSurface_GetCaps_asm2c
+daddr IDirectDrawSurface_GetClipper_asm2c
+daddr IDirectDrawSurface_GetColorKey_asm2c
+daddr IDirectDrawSurface_GetDC_asm2c
+daddr IDirectDrawSurface_GetFlipStatus_asm2c
+daddr IDirectDrawSurface_GetOverlayPosition_asm2c
+daddr IDirectDrawSurface_GetPalette_asm2c
+daddr IDirectDrawSurface_GetPixelFormat_asm2c
+daddr IDirectDrawSurface_GetSurfaceDesc_asm2c
+daddr IDirectDrawSurface_Initialize_asm2c
+daddr IDirectDrawSurface_IsLost_asm2c
+daddr IDirectDrawSurface_Lock_asm2c
+daddr IDirectDrawSurface_ReleaseDC_asm2c
+daddr IDirectDrawSurface_Restore_asm2c
+daddr IDirectDrawSurface_SetClipper_asm2c
+daddr IDirectDrawSurface_SetColorKey_asm2c
+daddr IDirectDrawSurface_SetOverlayPosition_asm2c
+daddr IDirectDrawSurface_SetPalette_asm2c
+daddr IDirectDrawSurface_Unlock_asm2c
+daddr IDirectDrawSurface_UpdateOverlay_asm2c
+daddr IDirectDrawSurface_UpdateOverlayDisplay_asm2c
+daddr IDirectDrawSurface_UpdateOverlayZOrder_asm2c
+; IDirectDrawSurface2
+daddr IDirectDrawSurface_GetDDInterface_asm2c
+daddr IDirectDrawSurface_PageLock_asm2c
+daddr IDirectDrawSurface_PageUnlock_asm2c
+; IDirectDrawSurface3
+daddr IDirectDrawSurface_SetSurfaceDesc_asm2c
+daddr IDirectDrawSurface_SetPrivateData_asm2c
+daddr IDirectDrawSurface_GetPrivateData_asm2c
+daddr IDirectDrawSurface_FreePrivateData_asm2c
+daddr IDirectDrawSurface_GetUniquenessValue_asm2c
+daddr IDirectDrawSurface_ChangeUniquenessValue_asm2c
 
 dlabel IDirectDrawClipperVtbl_asm2c global
 daddr IDirectDrawClipper_QueryInterface_asm2c
