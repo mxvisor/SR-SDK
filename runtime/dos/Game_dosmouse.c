@@ -105,8 +105,10 @@ static int event_buttons;
 /* the mouse held in the window: a click asked for it (the button whose release
  * the game does not see either), and SDL's relative mode is on */
 static int hold_wanted, hold_skip_up, held;
-/* Gyro_Mouse: the position, in fractions of the picture, while it is on, and
- * the on-screen gamepad's pointer when it was last looked at */
+/* Gyro_Mouse: the position of the last calibration, in fractions of the
+ * picture; the position of a frame is it plus Game_GyroTake's offset, and a
+ * touch that takes the pointer or function 4 sets it with a calibration.
+ * The on-screen gamepad's pointer when it was last looked at */
 static int gyro_was_on;
 static double gyro_x, gyro_y;
 static unsigned int pointer_touches;
@@ -239,26 +241,33 @@ static void gyro_mouse(int width, int height, int *px, int *py, int *buttons)
     float fx, fy;
     int down;
     const unsigned int touches = TouchGamepad_Pointer(&fx, &fy, &down);
-    double dx, dy;
+    double dx, dy, x, y;
 
     if (!gyro_was_on) {
-        /* it starts where the host's mouse is */
+        /* it starts where the host's mouse is, from this pose */
         gyro_x = (*px + 0.5) / width;
         gyro_y = (*py + 0.5) / height;
+        Game_GyroCalibrate();
         pointer_touches = touches;
         pointer_x = fx;
         pointer_y = fy;
         gyro_was_on = 1;
     }
     if (touches != pointer_touches || (down && (fx != pointer_x || fy != pointer_y))) {
-        int x, y;
-        const int inside = window_to_picture(fx, fy, width, height, &x, &y);
+        int tx, ty;
+        const int inside = window_to_picture(fx, fy, width, height, &tx, &ty);
 
         /* a touch beside the picture is not the mouse's, wherever it goes */
         if (touches != pointer_touches) pointer_beside = !inside;
         if (!pointer_beside) {
-            gyro_x = (x + 0.5) / width;
-            gyro_y = (y + 0.5) / height;
+            gyro_x = (tx + 0.5) / width;
+            gyro_y = (ty + 0.5) / height;
+            /* the turns go on from this pose (Game_GyroCalibrate) */
+            Game_GyroCalibrate();
+#ifdef GYRO_DEBUG
+            /* a rebase of the pointer's base */
+            fprintf(stderr, "GYRO base touch x=%.4f y=%.4f touches=%u\n", gyro_x, gyro_y, touches);
+#endif
         }
         pointer_touches = touches;
         pointer_x = fx;
@@ -267,14 +276,16 @@ static void gyro_mouse(int width, int height, int *px, int *py, int *buttons)
     *buttons = (down && !pointer_beside) ? 1 : 0;
 
     Game_GyroTake(&dx, &dy);
-    gyro_x += dx;
-    gyro_y += dy;
-    if (gyro_x < 0) gyro_x = 0;
-    if (gyro_y < 0) gyro_y = 0;
-    if (gyro_x > 1) gyro_x = 1;
-    if (gyro_y > 1) gyro_y = 1;
-    *px = (int)(gyro_x * width);
-    *py = (int)(gyro_y * height);
+    x = gyro_x + dx;
+    y = gyro_y + dy;
+    /* the base stays where it was set: past the edge the pointer waits
+     * there, and comes back only with the pose */
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > 1) x = 1;
+    if (y > 1) y = 1;
+    *px = (int)(x * width);
+    *py = (int)(y * height);
     if (*px > width - 1) *px = width - 1;
     if (*py > height - 1) *py = height - 1;
 }
@@ -624,6 +635,9 @@ int Game_DosMouseCall(Game_DosRegs *regs)
             gyro_x = (double)((int16_t)Game_DosCX(regs) - mouse_min_x) / (mouse_max_x - mouse_min_x + 1);
             gyro_y = (top + (double)((int16_t)Game_DosDX(regs) - mouse_min_y) * rows / (mouse_max_y - mouse_min_y + 1)) /
                      height;
+            /* the offset is counted from here, or the pose before would
+             * overwrite the position the game set */
+            Game_GyroCalibrate();
         }
         break;
     case 0x0007:

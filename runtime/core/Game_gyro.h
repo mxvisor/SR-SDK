@@ -34,6 +34,11 @@
  * mod is on (Game_GyroMod, TOUCHGAMEPAD_MOUSE_LEFT of touchgamepad.h): a
  * switch of the mod places the buttons again.
  *
+ * The offset is counted from the pose of the last calibration
+ * (Game_GyroCalibrate): the sensor is fused with the accelerometer, the
+ * gravity keeps the tilt from drifting, and a call on a touch that takes the
+ * pointer zeroes the offset, so the turns go on from where the finger left.
+ *
  * SDL2 reads the sensor on the thread that pumps the events, and on Android
  * only on the thread that opened it: the sensor is opened, read and closed in
  * Game_GyroPump, which that thread calls before each pump.  Nothing is opened
@@ -61,8 +66,12 @@ void Game_GyroQuit(void);
 int  Game_GyroMod(void);
 /* nonzero while the mod is on and the sensor is open */
 int  Game_GyroOn(void);
-/* the motion since the last call, in widths (*dx, right) and heights (*dy,
- * down) of the picture */
+/* the pose now becomes the zero of the offset (a touch that takes the
+ * pointer): the motion is counted from it, whatever it was from before */
+void Game_GyroCalibrate(void);
+/* the offset from the pose of the last calibration, in widths (*dx, right)
+ * and heights (*dy, down) of the picture; not cleared, the caller keeps its
+ * own position and adds it (a call of Game_GyroCalibrate zeroes it) */
 void Game_GyroTake(double *dx, double *dy);
 /* the panel's items of the mod, for the GAME_OSD_ITEMS() of a game */
 void Game_GyroAddItems(void);
