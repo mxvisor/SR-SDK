@@ -83,6 +83,19 @@ uint32_t CCALL IDirect3D2_CreateViewport_c(void *lpThis, void *a1, void *a2);
 uint32_t CCALL IDirect3D2_FindDevice_c(void *lpThis, void *a1, void *a2);
 uint32_t CCALL IDirect3D2_CreateDevice_c(void *lpThis, void *a1, void *a2, void *a3);
 
+uint32_t CCALL IDirect3D3_QueryInterface_c(void *lpThis, void *a1, void *a2);
+uint32_t CCALL IDirect3D3_AddRef_c(void *lpThis);
+uint32_t CCALL IDirect3D3_Release_c(void *lpThis);
+uint32_t CCALL IDirect3D3_EnumDevices_c(void *lpThis, uint32_t a1, uint32_t a2);
+uint32_t CCALL IDirect3D3_CreateLight_c(void *lpThis, void *a1, void *a2);
+uint32_t CCALL IDirect3D3_CreateMaterial_c(void *lpThis, void *a1, void *a2);
+uint32_t CCALL IDirect3D3_CreateViewport_c(void *lpThis, void *a1, void *a2);
+uint32_t CCALL IDirect3D3_FindDevice_c(void *lpThis, void *a1, void *a2);
+uint32_t CCALL IDirect3D3_CreateDevice_c(void *lpThis, void *a1, void *a2, void *a3, void *a4);
+uint32_t CCALL IDirect3D3_CreateVertexBuffer_c(void *lpThis, void *a1, void *a2, uint32_t a3, void *a4);
+uint32_t CCALL IDirect3D3_EnumZBufferFormats_c(void *lpThis, void *a1, uint32_t a2, uint32_t a3);
+uint32_t CCALL IDirect3D3_EvictManagedTextures_c(void *lpThis);
+
 uint32_t CCALL IDirect3DDevice2_QueryInterface_c(void *lpThis, void *a1, void *a2);
 uint32_t CCALL IDirect3DDevice2_AddRef_c(void *lpThis);
 uint32_t CCALL IDirect3DDevice2_Release_c(void *lpThis);
@@ -135,6 +148,9 @@ uint32_t CCALL IDirect3DViewport2_DeleteLight_c(void *lpThis, void *a1);
 uint32_t CCALL IDirect3DViewport2_NextLight_c(void *lpThis, void *a1, void *a2, uint32_t a3);
 uint32_t CCALL IDirect3DViewport2_GetViewport2_c(void *lpThis, void *a1);
 uint32_t CCALL IDirect3DViewport2_SetViewport2_c(void *lpThis, void *a1);
+uint32_t CCALL IDirect3DViewport2_SetBackgroundDepth2_c(void *lpThis, void *a1);
+uint32_t CCALL IDirect3DViewport2_GetBackgroundDepth2_c(void *lpThis, void *a1, void *a2);
+uint32_t CCALL IDirect3DViewport2_Clear2_c(void *lpThis, uint32_t a1, void *a2, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6);
 
 uint32_t CCALL IDirect3DMaterial2_QueryInterface_c(void *lpThis, void *a1, void *a2);
 uint32_t CCALL IDirect3DMaterial2_AddRef_c(void *lpThis);

@@ -205,6 +205,7 @@ typedef struct {
 } d3d_texture1;
 
 extern uint32_t IDirect3D2Vtbl_asm2c;
+extern uint32_t IDirect3D3Vtbl_asm2c;
 extern uint32_t IDirect3DVtbl_asm2c;
 extern uint32_t IDirect3DMaterialVtbl_asm2c;
 extern uint32_t IDirect3DDevice2Vtbl_asm2c;
@@ -224,6 +225,7 @@ static d3d_material *material_handles[MAX_MATERIALS];
 static const uint8_t IID_IUnknown_[16]           = { 0,0,0,0, 0,0, 0,0, 0xc0,0,0,0,0,0,0,0x46 };
 static const uint8_t IID_IDirect3D_[16]          = { 0x80,0x00,0xba,0x3b, 0x21,0x24, 0xcf,0x11, 0xa3,0x1a,0x00,0xaa,0x00,0xb9,0x33,0x56 };
 static const uint8_t IID_IDirect3D2_[16]         = { 0xc1,0x1e,0xae,0x6a, 0x2a,0x66, 0xd0,0x11, 0x88,0x9d,0x00,0xaa,0x00,0xbb,0xb7,0x6a };
+static const uint8_t IID_IDirect3D3_[16]         = { 0x40,0x32,0x22,0xbb, 0x2b,0xe7, 0xd0,0x11, 0xa9,0xb4,0x00,0xaa,0x00,0xc0,0x99,0x3e };
 static const uint8_t IID_IDirect3DDevice2_[16]   = { 0x01,0x15,0x28,0x93, 0xf8,0x8c, 0xd0,0x11, 0x89,0xab,0x00,0xa0,0xc9,0x05,0x41,0x29 };
 static const uint8_t IID_IDirect3DDevice_[16]    = { 0x00,0x88,0x10,0x64, 0x7d,0x95, 0xd0,0x11, 0x89,0xab,0x00,0xa0,0xc9,0x05,0x41,0x29 };
 static const uint8_t IID_IDirect3DDevice3_[16]   = { 0x60,0x3b,0xab,0xb0, 0xd7,0x33, 0xd1,0x11, 0xa9,0x81,0x00,0xc0,0x4f,0xd7,0xb1,0x74 };
@@ -339,17 +341,19 @@ int Winapi_D3dQuery(struct IDirectDraw_c *dd, const void *riid, uint32_t *out)
     d3d_t *d3d;
 
     int v1 = 0;
+    int v3 = 0;
 
     if (!Winapi_Direct3DEnabled()) return 0;
     if (same_guid(riid, IID_IDirect3D_)) v1 = 1;
+    else if (same_guid(riid, IID_IDirect3D3_)) v3 = 1;
     else if (!same_guid(riid, IID_IDirect3D2_)) return 0;
 
-    d3d = (d3d_t *)new_object(sizeof(d3d_t), v1 ? &IDirect3DVtbl_asm2c : &IDirect3D2Vtbl_asm2c);
+    d3d = (d3d_t *)new_object(sizeof(d3d_t), v3 ? &IDirect3D3Vtbl_asm2c : (v1 ? &IDirect3DVtbl_asm2c : &IDirect3D2Vtbl_asm2c));
     if (d3d == NULL) { *out = 0; return 0; }
     d3d->dd = dd;
     dd->RefCount++;
     *out = GUEST_ADDR(d3d);
-    d3d_log(v1 ? "D3D: IDirect3D\n" : "D3D: IDirect3D2\n");
+    d3d_log(v3 ? "D3D: IDirect3D3\n" : (v1 ? "D3D: IDirect3D\n" : "D3D: IDirect3D2\n"));
     return 1;
 }
 
@@ -547,6 +551,141 @@ uint32_t CCALL IDirect3D2_CreateDevice_c(void *lpThis, void *a1, void *a2, void 
     return D3D_OK;
 }
 
+/* ---- IDirect3D3 (DirectX 6): IDirect3D2, whose device and vertex buffers are the
+ * DirectX 6 objects (IDirect3DDevice3 from WinApi-d3d.c's device, CreateDevice below) ---- */
+
+uint32_t CCALL IDirect3D3_QueryInterface_c(void *lpThis, void *riid, void *ppvObj)
+{
+    d3d_t *d3d = (d3d_t *)lpThis;
+    uint32_t *out = (uint32_t *)ppvObj;
+    d3d_t *view;
+
+    if (out == NULL) return D3DERR_POINTER;
+    if (same_guid(riid, IID_IUnknown_) || same_guid(riid, IID_IDirect3D3_))
+    {
+        d3d->RefCount++;
+        *out = GUEST_ADDR(d3d);
+        return D3D_OK;
+    }
+    /* the older views of the same object, each with its own count */
+    view = NULL;
+    if (same_guid(riid, IID_IDirect3D2_)) view = (d3d_t *)new_object(sizeof(d3d_t), &IDirect3D2Vtbl_asm2c);
+    else if (same_guid(riid, IID_IDirect3D_)) view = (d3d_t *)new_object(sizeof(d3d_t), &IDirect3DVtbl_asm2c);
+    if (view == NULL) { *out = 0; return D3DERR_NOINTERFACE; }
+    view->dd = d3d->dd;
+    d3d->dd->RefCount++;
+    *out = GUEST_ADDR(view);
+    return D3D_OK;
+}
+
+uint32_t CCALL IDirect3D3_AddRef_c(void *lpThis)
+{
+    return ++((d3d_t *)lpThis)->RefCount;
+}
+
+uint32_t CCALL IDirect3D3_Release_c(void *lpThis)
+{
+    d3d_t *d3d = (d3d_t *)lpThis;
+    if (--d3d->RefCount != 0) return d3d->RefCount;
+    IDirectDraw_Release_c(d3d->dd);
+    x86_free(d3d);
+    return 0;
+}
+
+uint32_t CCALL IDirect3D3_EnumDevices_c(void *lpThis, uint32_t callback, uint32_t context)
+{
+    return IDirect3D2_EnumDevices_c(lpThis, callback, context);
+}
+
+uint32_t CCALL IDirect3D3_CreateLight_c(void *lpThis, void *a1, void *a2)
+{
+    return IDirect3D2_CreateLight_c(lpThis, a1, a2);
+}
+
+uint32_t CCALL IDirect3D3_CreateMaterial_c(void *lpThis, void *a1, void *a2)
+{
+    return IDirect3D2_CreateMaterial_c(lpThis, a1, a2);
+}
+
+uint32_t CCALL IDirect3D3_CreateViewport_c(void *lpThis, void *a1, void *a2)
+{
+    return IDirect3D2_CreateViewport_c(lpThis, a1, a2);
+}
+
+uint32_t CCALL IDirect3D3_FindDevice_c(void *lpThis, void *a1, void *a2)
+{
+    return IDirect3D2_FindDevice_c(lpThis, a1, a2);
+}
+
+/* IDirect3D3::CreateDevice returns an IDirect3DDevice3: the device object the DirectX 5
+ * view stands for, with the DirectX 6 vtable the program called through */
+uint32_t CCALL IDirect3D3_CreateDevice_c(void *lpThis, void *a1, void *a2, void *a3, void *a4)
+{
+    d3d_t *d3d = (d3d_t *)lpThis;
+    struct IDirectDrawSurface_c *surface = (struct IDirectDrawSurface_c *)a2;
+    d3d_device *dev;
+    d3d_device3 *v3;
+
+    (void)a4;   /* the outer IUnknown, the aggregating object of a D3D6 device */
+    if ((a3 == NULL) || (surface == NULL)) return D3DERR_INVALIDARG;
+    *(uint32_t *)a3 = 0;
+    if (!same_guid(a1, IID_HALDevice) && !same_guid(a1, IID_RGBDevice))
+    {
+        d3d_log("D3D: CreateDevice (DX6): unknown device\n");
+        return D3DERR_NOINTERFACE;
+    }
+
+    dev = (d3d_device *)new_object(sizeof(d3d_device), &IDirect3DDevice2Vtbl_asm2c);
+    if (dev == NULL) return D3DERR_GENERIC;
+    dev->d3d = d3d;
+    d3d->RefCount++;
+    dev->target = surface;
+    surface->RefCount++;
+
+    v3 = (d3d_device3 *)new_object(sizeof(d3d_device3), &IDirect3DDevice3Vtbl_asm2c);
+    if (v3 == NULL) { IDirect3DDevice2_Release_c(dev); return D3DERR_GENERIC; }
+    v3->dev = dev;
+    dev->v3 = v3;   /* dev's first reference is the one this IDirect3DDevice3 view holds */
+    *(uint32_t *)a3 = GUEST_ADDR(v3);
+    d3d_log("D3D: CreateDevice (DX6) %ux%u, %u bpp, caps 0x%x, z %s\n", surface->width, surface->height, surface->bpp, surface->caps,
+            (surface->zsurf != NULL) ? "yes" : "no");
+    return D3D_OK;
+}
+
+uint32_t CCALL IDirect3D3_CreateVertexBuffer_c(void */*lpThis*/, void */*a1*/, void */*a2*/, uint32_t /*a3*/, void */*a4*/)
+{
+    d3d_log("D3D: CreateVertexBuffer (not supported)\n");
+    return D3DERR_NOTIMPL;
+}
+
+/* IDirect3D3::EnumZBufferFormats: the Z-buffer pixel formats the device takes.  The port's
+ * rasteriser has a 16 bit Z-buffer (WinApi-ddraw.c, the surfaces the game made with
+ * DDPF_ZBUFFER and the device description's DDBD_16). */
+uint32_t CCALL IDirect3D3_EnumZBufferFormats_c(void */*lpThis*/, void *riidDevice, uint32_t callback, uint32_t context)
+{
+    uint8_t *pf = (uint8_t *)x86_malloc(32);
+    uint32_t args[2];
+
+    if (callback == 0) return D3DERR_INVALIDARG;
+    if (pf == NULL) return D3DERR_GENERIC;
+    (void)riidDevice;
+    d3d_log("D3D: EnumZBufferFormats\n");
+    memset(pf, 0, 32);
+    *(uint32_t *)(pf + 0) = 32;           /* dwSize */
+    *(uint32_t *)(pf + 4) = 0x400;        /* DDPF_ZBUFFER */
+    *(uint32_t *)(pf + 0xc) = 16;         /* dwZBufferBitDepth (the dwRGBBitCount slot) */
+    args[0] = GUEST_ADDR(pf);
+    args[1] = context;
+    Winapi_CallGuest(callback, 2, args);
+    x86_free(pf);
+    return D3D_OK;
+}
+
+uint32_t CCALL IDirect3D3_EvictManagedTextures_c(void */*lpThis*/)
+{
+    return D3D_OK;
+}
+
 /* ---- IDirect3DDevice2 ---- */
 
 uint32_t CCALL IDirect3DDevice2_QueryInterface_c(void *lpThis, void *riid, void *ppvObj)
@@ -687,7 +826,16 @@ uint32_t CCALL IDirect3DDevice2_NextViewport_c(void */*lpThis*/, void */*a1*/, v
 /* The pixel formats of the textures, to the callback of the game:
  *   HRESULT cb(DDSURFACEDESC *desc, void *context)
  * 8 bit with a palette, then 16 bit with 5-6-5, 1-5-5-5 and 4-4-4-4 */
+static uint32_t enum_texture_formats(uint32_t callback, uint32_t context, int dx6);
+
 uint32_t CCALL IDirect3DDevice2_EnumTextureFormats_c(void */*lpThis*/, uint32_t callback, uint32_t context)
+{
+    return enum_texture_formats(callback, context, 0);
+}
+
+/* DirectX 6 hands the callback the DDPIXELFORMAT alone:
+ *   HRESULT cb(DDPIXELFORMAT *pf, void *context) */
+static uint32_t enum_texture_formats(uint32_t callback, uint32_t context, int dx6)
 {
     static const struct { uint32_t flags, bits, r, g, b, a; } formats[4] = {
         { 0x20, 8, 0, 0, 0, 0 },
@@ -715,7 +863,7 @@ uint32_t CCALL IDirect3DDevice2_EnumTextureFormats_c(void */*lpThis*/, uint32_t 
         desc[23] = formats[i].g;
         desc[24] = formats[i].b;
         desc[25] = formats[i].a;
-        args[0] = GUEST_ADDR(desc);
+        args[0] = GUEST_ADDR(dx6 ? &desc[18] : desc);
         args[1] = context;
         if (Winapi_CallGuest(callback, 2, args) == 0) break;    /* D3DENUMRET_CANCEL */
     }
@@ -2030,8 +2178,8 @@ FORWARD2P(DeleteViewport, a1)
 uint32_t CCALL IDirect3DDevice3_NextViewport_c(void *lpThis, void *a1, void *a2, uint32_t a3)
 { return IDirect3DDevice2_NextViewport_c(((d3d_device3 *)lpThis)->dev, a1, a2, a3); }
 
-uint32_t CCALL IDirect3DDevice3_EnumTextureFormats_c(void *lpThis, uint32_t a1, uint32_t a2)
-{ return IDirect3DDevice2_EnumTextureFormats_c(((d3d_device3 *)lpThis)->dev, a1, a2); }
+uint32_t CCALL IDirect3DDevice3_EnumTextureFormats_c(void */*lpThis*/, uint32_t a1, uint32_t a2)
+{ return enum_texture_formats(a1, a2, 1); }
 
 FORWARD1(BeginScene)
 FORWARD1(EndScene)
@@ -2069,11 +2217,26 @@ uint32_t CCALL IDirect3DDevice3_GetTransform_c(void *lpThis, uint32_t a1, void *
 uint32_t CCALL IDirect3DDevice3_MultiplyTransform_c(void *lpThis, uint32_t a1, void *a2)
 { return IDirect3DDevice2_MultiplyTransform_c(((d3d_device3 *)lpThis)->dev, a1, a2); }
 
+/* DirectX 6 describes the vertices by a flexible vertex format code; the
+   DirectX 5 path takes a D3DVERTEXTYPE: the three formats of DirectX 5 map
+   to it, any other is not drawn */
+static uint32_t vertex_type_of_fvf(uint32_t fvf)
+{
+    switch (fvf)
+    {
+        case 0x112: return 1;   /* D3DFVF_VERTEX: XYZ | NORMAL | TEX1 */
+        case 0x1E2: return 2;   /* D3DFVF_LVERTEX: XYZ | RESERVED1 | DIFFUSE | SPECULAR | TEX1 */
+        case 0x1C4: return 3;   /* D3DFVF_TLVERTEX: XYZRHW | DIFFUSE | SPECULAR | TEX1 */
+    }
+    d3d_log("D3D: vertex format 0x%x not drawn\n", (unsigned)fvf);
+    return 0;
+}
+
 uint32_t CCALL IDirect3DDevice3_DrawPrimitive_c(void *lpThis, uint32_t a1, uint32_t a2, void *a3, uint32_t a4, uint32_t a5)
-{ return IDirect3DDevice2_DrawPrimitive_c(((d3d_device3 *)lpThis)->dev, a1, a2, a3, a4, a5); }
+{ return IDirect3DDevice2_DrawPrimitive_c(((d3d_device3 *)lpThis)->dev, a1, vertex_type_of_fvf(a2), a3, a4, a5); }
 
 uint32_t CCALL IDirect3DDevice3_DrawIndexedPrimitive_c(void *lpThis, uint32_t a1, uint32_t a2, void *a3, uint32_t a4, void *a5, uint32_t a6, uint32_t a7)
-{ return IDirect3DDevice2_DrawIndexedPrimitive_c(((d3d_device3 *)lpThis)->dev, a1, a2, a3, a4, a5, a6, a7); }
+{ return IDirect3DDevice2_DrawIndexedPrimitive_c(((d3d_device3 *)lpThis)->dev, a1, vertex_type_of_fvf(a2), a3, a4, a5, a6, a7); }
 
 uint32_t CCALL IDirect3DDevice3_SetClipStatus_c(void *lpThis, void *a1)
 { return IDirect3DDevice2_SetClipStatus_c(((d3d_device3 *)lpThis)->dev, a1); }
@@ -2366,22 +2529,44 @@ static uint32_t background_argb(const d3d_viewport *vp)
     return 0xff000000u | (r << 16) | (g << 8) | b;
 }
 
-/* the colour of the material of the background, in the format of the target */
-static uint32_t background_value(const d3d_viewport *vp, const struct IDirectDrawSurface_c *target)
+/* a colour 0xAARRGGBB in the format of the target */
+static uint32_t argb_value(uint32_t c, const struct IDirectDrawSurface_c *target)
 {
-    uint32_t c = background_argb(vp);
     uint32_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
 
-    if (c == 0) return 0;
     if (target->bpp == 16) return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
     if (target->bpp == 32) return (r << 16) | (g << 8) | b;
     return 0;
 }
 
 /* D3DCLEAR_TARGET: the background colour of the viewport; D3DCLEAR_ZBUFFER: the far plane */
+static uint32_t clear_viewport(d3d_viewport *vp, uint32_t a1, void *a2, uint32_t a3, uint32_t argb);
+
 uint32_t CCALL IDirect3DViewport2_Clear_c(void *lpThis, uint32_t a1, void *a2, uint32_t a3)
 {
     d3d_viewport *vp = (d3d_viewport *)lpThis;
+    return clear_viewport(vp, a1, a2, a3, background_argb(vp));
+}
+
+/* (this, dwCount, lpRects, dwFlags, dwColor, dvZ, dwStencil) of IDirect3DViewport3:
+   the colour is given, the depth is the far plane (dvZ 1.0, the one used) */
+uint32_t CCALL IDirect3DViewport2_Clear2_c(void *lpThis, uint32_t a1, void *a2, uint32_t a3, uint32_t a4, uint32_t /*a5*/, uint32_t /*a6*/)
+{
+    return clear_viewport((d3d_viewport *)lpThis, a1, a2, a3 & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER), a4);
+}
+
+uint32_t CCALL IDirect3DViewport2_SetBackgroundDepth2_c(void */*lpThis*/, void */*a1*/)
+{
+    return D3D_OK;
+}
+
+uint32_t CCALL IDirect3DViewport2_GetBackgroundDepth2_c(void */*lpThis*/, void */*a1*/, void */*a2*/)
+{
+    return D3DERR_NOTIMPL;
+}
+
+static uint32_t clear_viewport(d3d_viewport *vp, uint32_t a1, void *a2, uint32_t a3, uint32_t argb)
+{
     const int32_t *rects = (const int32_t *)a2;     /* D3DRECT: x1, y1, x2, y2 */
     struct IDirectDrawSurface_c *target;
     uint32_t i;
@@ -2412,7 +2597,7 @@ uint32_t CCALL IDirect3DViewport2_Clear_c(void *lpThis, uint32_t a1, void *a2, u
             else Winapi_D3dGLSync(target);
         }
 #endif
-        if (a3 & D3DCLEAR_TARGET) fill_rect(target, x1, y1, x2, y2, background_value(vp, target));
+        if (a3 & D3DCLEAR_TARGET) fill_rect(target, x1, y1, x2, y2, argb_value(argb, target));
 #ifdef GAME_D3D_GL
         if ((a3 & D3DCLEAR_TARGET) && whole && !vp->device->gl_scene && Winapi_Direct3DGL()) Winapi_D3dGLFilled(target);
 #endif
@@ -2421,7 +2606,7 @@ uint32_t CCALL IDirect3DViewport2_Clear_c(void *lpThis, uint32_t a1, void *a2, u
         if (vp->device->gl_scene)
         {
             Winapi_D3dGLClear(target, x1, y1, x2, y2,
-                              (a3 & D3DCLEAR_TARGET) != 0, background_argb(vp),
+                              (a3 & D3DCLEAR_TARGET) != 0, argb,
                               (a3 & D3DCLEAR_ZBUFFER) != 0);
         }
 #endif
