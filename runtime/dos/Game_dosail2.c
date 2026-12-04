@@ -107,7 +107,7 @@ typedef struct {
 
 typedef struct {
     int type;               /* 0: a free handle */
-    int child;              /* registered by a program Game_DosExec ran */
+    int child;              /* the Game_DosExec depth that registered it */
     ail2_desc desc;
     /* digital: the sample of Game_ail, the .VOC block to play next, the state */
     int sample;
@@ -355,12 +355,12 @@ static void shutdown_driver(ail2_driver *d)
     d->type = 0;
 }
 
-extern "C" void Game_AIL2_ProgramEnded(void)
+extern "C" void Game_AIL2_ProgramEnded(int depth)
 {
     int handle;
 
     for (handle = 0; handle < AIL2_DRIVERS; handle++) {
-        if (drivers[handle].type == 0 || !drivers[handle].child) continue;
+        if (drivers[handle].type == 0 || drivers[handle].child != depth) continue;
         if (trace_sound()) fprintf(stderr, "AIL2: driver %i: its program ended\n", handle);
         shutdown_driver(&drivers[handle]);
     }
@@ -384,7 +384,7 @@ extern "C" uint32_t Game_AIL2_RegisterDriver(uint32_t image)
 
     d = &drivers[handle];
     d->type = type;
-    d->child = Game_DosExecRunning();
+    d->child = Game_DosExecDepth();
     d->voc_state = DAC_DONE;
     d->volume = 127;
     d->pan = 64;

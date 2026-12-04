@@ -172,9 +172,11 @@ static uint8_t *program_block;
 static uint32_t program_size;
 /* the guest address where the block ends for the program now (its break) */
 static uint32_t program_break;
-/* the block of the program that ran another one (Game_dosexec.c) */
-static uint8_t *saved_block;
-static uint32_t saved_size, saved_break;
+/* the block of the program that ran another one (Game_dosexec.c), stacked:
+ * a program may run another one that runs another one */
+static uint8_t *saved_block[GAME_DOS_PROGRAM_DEPTH];
+static uint32_t saved_size[GAME_DOS_PROGRAM_DEPTH], saved_break[GAME_DOS_PROGRAM_DEPTH];
+static int saved_depth;
 
 uint32_t Game_DosProgramInit(uint32_t size, uint32_t stack_size, uint32_t above)
 {
@@ -243,9 +245,11 @@ uint32_t Game_DosProgramFree(void)
 
 void Game_DosProgramPush(void)
 {
-    saved_block = program_block;
-    saved_size = program_size;
-    saved_break = program_break;
+    if (saved_depth >= GAME_DOS_PROGRAM_DEPTH) return;
+    saved_block[saved_depth] = program_block;
+    saved_size[saved_depth] = program_size;
+    saved_break[saved_depth] = program_break;
+    saved_depth++;
     program_block = NULL;
     program_size = 0;
     program_break = 0;
@@ -253,9 +257,11 @@ void Game_DosProgramPush(void)
 
 void Game_DosProgramPop(void)
 {
+    if (saved_depth <= 0) return;
     Game_DosProgramDeinit();
-    program_block = saved_block;
-    program_size = saved_size;
-    program_break = saved_break;
-    saved_block = NULL;
+    saved_depth--;
+    program_block = saved_block[saved_depth];
+    program_size = saved_size[saved_depth];
+    program_break = saved_break[saved_depth];
+    saved_block[saved_depth] = NULL;
 }

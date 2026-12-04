@@ -94,15 +94,19 @@ struct exe_module { const char *name; const char *path; void (CCALL *entry)(CPU)
 static const struct exe_module modules[] = { GAME_EXE_MODULES(EXE_MODULE_ENTRY) };
 #endif
 
-/* the program running, its way back and its exit code */
+/* The program running, its way back and its exit code.  A program may run
+ * another one (the game's system(), INT 21h AH=4Bh): each one has a level of
+ * its own, from the first (0) to GAME_DOS_PROGRAM_DEPTH - 1. */
 #if defined(__GNUC__) && defined(_WIN64)
-static intptr_t exec_env[5];
+static intptr_t exec_env[GAME_DOS_PROGRAM_DEPTH][5];
 #else
-static jmp_buf exec_env;
+static jmp_buf exec_env[GAME_DOS_PROGRAM_DEPTH];
 #endif
-static int exec_running;
-static int exec_status;
-static uint8_t exec_code;
+static int exec_depth;
+static int exec_status[GAME_DOS_PROGRAM_DEPTH];
+/* exec_code[n]: the exit code of the program the one at depth n ran last; the
+ * deepest program (depth GAME_DOS_PROGRAM_DEPTH) can ask for it too */
+static uint8_t exec_code[GAME_DOS_PROGRAM_DEPTH + 1];
 
 #ifdef GAME_EXE_MODULES
 static int trace_exec(void)
@@ -245,8 +249,16 @@ int Game_DosExec(Game_DosRegs *regs)
     size_t length;
     _cpu *cpu = x86_current_cpu(), saved_cpu;
     uint32_t vectors[256];
+    int level;
 
-    if ((uint8_t)regs->eax != 0 || exec_running) {
+    level = exec_depth;
+    if ((uint8_t)regs->eax != 0 || level >= GAME_DOS_PROGRAM_DEPTH) {
+        if (trace_exec()) {
+            if ((uint8_t)regs->eax != 0)
+                fprintf(stderr, GAME_NAME ": exec %s: overlay (AL=%u) is not supported\n", path, (unsigned)regs->eax & 0xffu);
+            else
+                fprintf(stderr, GAME_NAME ": exec %s: too many programs one inside another (depth %d)\n", path, level);
+        }
         Game_DosError(regs, 1);
         return 1;
     }
@@ -257,7 +269,7 @@ int Game_DosExec(Game_DosRegs *regs)
     length = tail_data[0] < sizeof(tail) - 1 ? tail_data[0] : sizeof(tail) - 1;
     memcpy(tail, tail_data + 1, length);
     tail[length] = 0;
-    if (trace_exec()) fprintf(stderr, "exec %s [%s]\n", path, tail);
+    if (trace_exec()) fprintf(stderr, "exec depth %d: %s [%s]\n", level, path, tail);
 
     module = module_of(path, strlen(path), full, sizeof(full));
     args = tail;
@@ -272,7 +284,7 @@ int Game_DosExec(Game_DosRegs *regs)
                 p += 2;
                 while (*p == ' ') p++;
                 if (internal_cd(p)) {
-                    exec_code = 0;
+                    exec_code[exec_depth] = 0;
                     regs->eax &= 0xffff0000u;
                     Game_DosSetCarry(regs, 0);
                     return 1;
@@ -309,12 +321,12 @@ int Game_DosExec(Game_DosRegs *regs)
         return 1;
     }
     Game_DosSetPsp(psp);
-    exec_running = 1;
-    exec_status = 0;
+    exec_status[level] = 0;
+    exec_depth = level + 1;
 #if defined(__GNUC__) && defined(_WIN64)
-    if (__builtin_setjmp(exec_env) == 0)
+    if (__builtin_setjmp(exec_env[level]) == 0)
 #else
-    if (setjmp(exec_env) == 0)
+    if (setjmp(exec_env[level]) == 0)
 #endif
     {
         cpu->_esp = esp_child;
@@ -322,16 +334,16 @@ int Game_DosExec(Game_DosRegs *regs)
         module->entry(cpu);
     }
     /* what the program left running goes with its memory */
-    Game_AIL2_ProgramEnded();
-    exec_running = 0;
+    Game_AIL2_ProgramEnded(level + 1);
+    exec_depth = level;
 
     memcpy(cpu, &saved_cpu, sizeof(saved_cpu));
     Game_DosProgramPop();
     Game_DosSetPsp(parent_psp);
     Game_DosVectors(vectors, 1);
     Game_DosMemFree((uint16_t)(psp >> 4));
-    exec_code = (uint8_t)exec_status;
-    if (trace_exec()) fprintf(stderr, "exec %s: exit %u\n", module->name, exec_code);
+    exec_code[level] = (uint8_t)exec_status[level];
+    if (trace_exec()) fprintf(stderr, "exec depth %d: %s: exit %u\n", level, module->name, exec_code[level]);
     regs->eax &= 0xffff0000u;
     Game_DosSetCarry(regs, 0);
     return 1;
@@ -344,21 +356,21 @@ int Game_DosExec(Game_DosRegs *regs)
 
 void Game_DosExecExit(uint8_t status)
 {
-    if (!exec_running) return;
-    exec_status = status;
+    if (exec_depth <= 0) return;
+    exec_status[exec_depth - 1] = status;
 #if defined(__GNUC__) && defined(_WIN64)
-    __builtin_longjmp(exec_env, 1);
+    __builtin_longjmp(exec_env[exec_depth - 1], 1);
 #else
-    longjmp(exec_env, 1);
+    longjmp(exec_env[exec_depth - 1], 1);
 #endif
 }
 
-int Game_DosExecRunning(void)
+int Game_DosExecDepth(void)
 {
-    return exec_running;
+    return exec_depth;
 }
 
 uint8_t Game_DosExecCode(void)
 {
-    return exec_code;
+    return exec_code[exec_depth];
 }

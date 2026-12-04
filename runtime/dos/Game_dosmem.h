@@ -51,6 +51,12 @@
 #define DOS_VGA_SIZE 0x10000u
 #define DOS_LOW_END 0xC0000u
 
+/* How many programs may run another one (Game_dosexec.c): the stack of the
+ * blocks Game_DosProgramPush keeps aside. */
+#ifndef GAME_DOS_PROGRAM_DEPTH
+#define GAME_DOS_PROGRAM_DEPTH 8
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -111,7 +117,9 @@ uint32_t Game_DosProgramAlloc(uint32_t size);
  * a program block. */
 uint32_t Game_DosProgramFree(void);
 /* Keeps the block aside for another program, which makes its own with
- * Game_DosProgramInit; Pop frees that one and brings the first back. */
+ * Game_DosProgramInit; Pop frees that one and brings the one before back.
+ * The blocks of the programs that ran one another are stacked, up to
+ * GAME_DOS_PROGRAM_DEPTH. */
 void Game_DosProgramPush(void);
 void Game_DosProgramPop(void);
 
