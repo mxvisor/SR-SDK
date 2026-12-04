@@ -120,7 +120,10 @@ static int paint_pending = 0;
 #ifndef _WIN32
 #define SM_CXSCREEN 0
 #define SM_CYSCREEN 1
+#define SM_CYMENU 15
 #define SM_SWAPBUTTON 23
+#define SM_CXFRAME 32
+#define SM_CYFRAME 33
 
 #define MB_TYPEMASK          0x0000000FL
 #define MB_ICONMASK          0x000000F0L
@@ -2363,8 +2366,14 @@ int32_t CCALL GetSystemMetrics_c(int32_t nIndex)
             return 640;
         case SM_CYSCREEN:
             return 480;
+        case SM_CYMENU:
+            return 0;
         case SM_SWAPBUTTON:
             return 0;
+        case SM_CXFRAME:
+            return 4;
+        case SM_CYFRAME:
+            return 4;
         default:
             exit(1);
     }
