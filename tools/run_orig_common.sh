@@ -207,6 +207,29 @@ _orig_cdaudio() {
   [ -f "$ini" ] && sed -i "s/^cdaudio=.*/cdaudio=$name/I" "$ini" || true
 }
 
+# The volume label of the disc image (the first cue sheet of build/cd): the volume
+# identifier of its ISO9660 primary volume descriptor.  Fails without an image.
+_orig_volume_label() {
+  local cue
+  cue="$(compgen -G "$GAME_REPO/build/cd/*.cue" | head -n 1)" || return 1
+  [ -n "$cue" ] || return 1
+  python3 - "$cue" <<'PY'
+import os, re, sys
+cue = sys.argv[1]
+text = open(cue, errors='replace').read()
+name = re.search(r'FILE\s+"([^"]+)"', text) or re.search(r'FILE\s+(\S+)', text)
+mode = re.search(r'TRACK\s+\d+\s+(\S+)', text)
+if not name or not mode: sys.exit(1)
+size, skip = {'MODE1/2048': (2048, 0), 'MODE1/2352': (2352, 16), 'MODE2/2352': (2352, 24)}.get(mode.group(1).upper(), (0, 0))
+if not size: sys.exit(1)
+with open(os.path.join(os.path.dirname(cue), name.group(1)), 'rb') as f:
+    f.seek(16 * size + skip)
+    pvd = f.read(2048)
+if pvd[1:6] != b'CD001': sys.exit(1)
+sys.stdout.write(pvd[40:72].decode('ascii', 'replace').rstrip(' '))
+PY
+}
+
 run_orig_wine() {
   _orig_init DIR; _orig_parse "$@"
   _orig_need wine
@@ -231,7 +254,8 @@ run_orig_wine() {
   # a CD-ROM for GetDriveTypeA (a new prefix has no entry, i.e. a hard disk).
   if [ -n "$CD" ]; then
     rm -f "$WINEPREFIX/dosdevices/d::"
-    ln -sfn "$(realpath "$CD")" "$WINEPREFIX/dosdevices/d:"
+    # the disc is read-only: a fuse-overlayfs mount with no upper layer (below)
+    ln -sfn "$(realpath -m "$WRITE_ROOT/orig-wine/disc")" "$WINEPREFIX/dosdevices/d:"
     if ! WINEDLLOVERRIDES="$ovr" wine reg query 'HKLM\Software\Wine\Drives' /v 'd:' 2>/dev/null | grep -qi cdrom; then
       WINEDLLOVERRIDES="$ovr" wine reg add 'HKLM\Software\Wine\Drives' /v 'd:' /t REG_SZ /d cdrom /f >/dev/null 2>&1 || true
     fi
@@ -259,6 +283,10 @@ run_orig_wine() {
 
   # the game's files under an overlay: the original never writes into them
   base="$WRITE_ROOT/orig-wine"; mounted=0
+  # the disc of an earlier run: a mount left behind, or a read-only copy
+  ! mountpoint -q "$base/disc" 2>/dev/null || fusermount3 -u "$base/disc"
+  [ ! -d "$base/disc" ] || chmod -R u+w "$base/disc"
+  rm -rf "$base/disc"
   [ "$KEEP" -eq 1 ] || rm -rf "$base"
   mkdir -p "$base/upper" "$base/work" "$base/merged"
   merged="$base/merged"
@@ -269,9 +297,28 @@ run_orig_wine() {
     echo "fuse-overlayfs is not available: running on a copy in $merged"
     cp -a --reflink=auto "$DATA_DIR/." "$merged/"
   fi
-  trap 'set +e; cd /; kill ${GAME_PID:-} ${XVFB_PID:-} 2>/dev/null; wineserver -k 2>/dev/null
+  # D:, the disc: a game that checks that it cannot write there (a CD) must fail,
+  # and nothing it writes may reach build/disc
+  # Its volume label (a game may check it) is the image's: Wine takes a directory's
+  # from the file .windows-label in it, here in a layer of its own.
+  disc_mounted=0
+  if [ -n "$CD" ]; then
+    mkdir -p "$base/disc" "$base/disc-label"
+    _orig_volume_label > "$base/disc-label/.windows-label" || rm -f "$base/disc-label/.windows-label"
+    if command -v fuse-overlayfs >/dev/null &&
+       fuse-overlayfs -o "lowerdir=$base/disc-label:$(realpath "$CD")" "$base/disc" 2>/dev/null; then
+      disc_mounted=1
+    else
+      echo "fuse-overlayfs is not available: D: is a read-only copy in $base/disc"
+      cp -a --reflink=auto "$(realpath "$CD")/." "$base/disc-label/." "$base/disc/"
+      chmod -R a-w "$base/disc"
+    fi
+  fi
+  trap 'set +e; cd /; kill ${GAME_PID:-} ${XVFB_PID:-} 2>/dev/null; wineserver -k 2>/dev/null; wineserver -w 2>/dev/null
         for _ in 1 2 3 4 5 6 7 8 9 10; do [ "${mounted:-0}" -eq 0 ] && break
           fusermount3 -u "$merged" && break; sleep 0.5; done
+        for _ in 1 2 3 4 5 6 7 8 9 10; do [ "${disc_mounted:-0}" -eq 0 ] && break
+          fusermount3 -u "$base/disc" && break; sleep 0.5; done
         [ -z "${XFILE:-}" ] || rm -f "$XFILE"' EXIT
 
   local exe_dir="$merged/$(dirname "$WIN_EXE")" exe="$(basename "$WIN_EXE")"
