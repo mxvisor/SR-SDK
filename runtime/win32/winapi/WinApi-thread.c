@@ -34,7 +34,9 @@
  * which is where a program that hands work over by semaphores is between two
  * pieces of work.
  *
- * An event is a flag that WaitForSingleObject polls. */
+ * An event is a flag that WaitForSingleObject polls.  A mutex has an owner
+ * thread and a count of its waits, as Windows's: the owner waits on it again
+ * without blocking and must release it as many times. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -52,6 +54,7 @@
 #define NORMAL_PRIORITY_CLASS 0x20
 #define THREAD_PRIORITY_ERROR_RETURN 0x7fffffff
 #define ERROR_TOO_MANY_POSTS 298
+#define ERROR_NOT_OWNER 288
 
 #define PSEUDO_CURRENT_PROCESS 0xffffffffu
 #define PSEUDO_CURRENT_THREAD 0xfffffffeu
@@ -87,6 +90,13 @@ struct winapi_semaphore {
     SDL_cond *cond;
     int32_t count;
     int32_t max;
+};
+
+struct winapi_mutex {
+    SDL_mutex *lock;
+    SDL_cond *cond;
+    uint32_t owner;         /* the owner thread's id, 0 when free */
+    int32_t count;          /* the owner's waits not released yet */
 };
 
 static THREAD_LOCAL struct winapi_thread *current_thread = NULL;
@@ -470,6 +480,36 @@ uint32_t CCALL WaitForSingleObject_c(uint32_t a0, uint32_t a1)
             SDL_UnlockMutex(t->lock);
             return done ? WAIT_OBJECT_0 : WAIT_TIMEOUT;
         }
+        case HT_MUTEX:
+        {
+            struct winapi_mutex *m = (struct winapi_mutex *)h->oh.obj;
+            uint32_t begin = SDL_GetTicks(), elapsed;
+            int done = 1;
+
+            SDL_LockMutex(m->lock);
+            while ((m->owner != 0) && (m->owner != current_thread_id))
+            {
+                if (a1 == INFINITE)
+                {
+                    SDL_CondWait(m->cond, m->lock);
+                    continue;
+                }
+                elapsed = SDL_GetTicks() - begin;
+                if (elapsed >= a1)
+                {
+                    done = 0;
+                    break;
+                }
+                SDL_CondWaitTimeout(m->cond, m->lock, a1 - elapsed);
+            }
+            if (done)
+            {
+                m->owner = current_thread_id;
+                m->count++;
+            }
+            SDL_UnlockMutex(m->lock);
+            return done ? WAIT_OBJECT_0 : WAIT_TIMEOUT;
+        }
         case HT_EVENT:
             start = SDL_GetTicks();
             while (!h->eh.signaled)
@@ -518,6 +558,63 @@ uint32_t CCALL WaitForMultipleObjectsEx_c(uint32_t a0, uint32_t a1, uint32_t a2,
         if ((a3 != INFINITE) && (SDL_GetTicks() - start >= a3)) return WAIT_TIMEOUT;
         SDL_Delay(1);
     }
+}
+
+void *Winapi_CreateMutex(int initially_owned)
+{
+    struct winapi_mutex *m;
+    handle h;
+
+    m = (struct winapi_mutex *)calloc(1, sizeof(*m));
+    if (m == NULL) return NULL;
+    h = Winapi_AllocHandle();
+    if (h == NULL)
+    {
+        free(m);
+        return NULL;
+    }
+    m->lock = SDL_CreateMutex();
+    m->cond = SDL_CreateCond();
+    if (initially_owned)
+    {
+        m->owner = current_thread_id;
+        m->count = 1;
+    }
+    h->oh.handle_type = HT_MUTEX;
+    h->oh.obj = m;
+    return h;
+}
+
+/* a0 the mutex: 0 when the calling thread does not own it (ERROR_NOT_OWNER) */
+uint32_t CCALL ReleaseMutex_c(uint32_t a0)
+{
+    handle h = guest_handle(a0, HT_MUTEX);
+    struct winapi_mutex *m;
+    int owned;
+
+    if (h == NULL)
+    {
+        Winapi_SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    m = (struct winapi_mutex *)h->oh.obj;
+    SDL_LockMutex(m->lock);
+    owned = (m->owner == current_thread_id) && (m->count > 0);
+    if (owned && (--m->count == 0))
+    {
+        m->owner = 0;
+        SDL_CondBroadcast(m->cond);
+    }
+    SDL_UnlockMutex(m->lock);
+    if (!owned) Winapi_SetLastError(ERROR_NOT_OWNER);
+    return owned ? 1 : 0;
+}
+
+/* a DLL's DllMain asks for no thread notifications: it gets none anyway */
+uint32_t CCALL DisableThreadLibraryCalls_c(uint32_t a0)
+{
+    (void)a0;
+    return 1;
 }
 
 uint32_t CCALL CreateEventA_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
@@ -608,6 +705,14 @@ uint32_t Winapi_CloseObject(handle hObject)
     if (hObject->handle_type == HT_THREAD)
     {
         thread_release((struct winapi_thread *)hObject->oh.obj);
+    }
+    else if (hObject->handle_type == HT_MUTEX)
+    {
+        struct winapi_mutex *m = (struct winapi_mutex *)hObject->oh.obj;
+
+        SDL_DestroyCond(m->cond);
+        SDL_DestroyMutex(m->lock);
+        free(m);
     }
     else
     {

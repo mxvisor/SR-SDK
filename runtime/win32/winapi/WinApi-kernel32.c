@@ -1235,6 +1235,7 @@ uint32_t CCALL CloseHandle_c(void *hObject)
             return 1;
         case HT_THREAD:
         case HT_SEMAPHORE:
+        case HT_MUTEX:
             return Winapi_CloseObject((handle)hObject);
         case HT_PIPE:
 #define hPipe ((pipe_handle)hObject)
@@ -1646,11 +1647,14 @@ void * CCALL CreateFileA_c(const char *lpFileName, uint32_t dwDesiredAccess, uin
     return ret;
 }
 
-void * CCALL CreateMutexA_c(void */*lpMutexAttributes*/, uint32_t /*bInitialOwner*/, const char */*lpName*/)
+/* a mutex of this process (WinApi-thread.c); a named one is not shared, so a program that
+ * checks ERROR_ALREADY_EXISTS to run once finds itself alone */
+void * CCALL CreateMutexA_c(void */*lpMutexAttributes*/, uint32_t bInitialOwner, const char */*lpName*/)
 {
-    // the original does not use the mutex - it only checks last error for ERROR_ALREADY_EXISTS, to prevent two instances of the application to run
-    Winapi_SetLastError(ERROR_ACCESS_DENIED);
-    return NULL;
+    void *mutex = Winapi_CreateMutex(bInitialOwner != 0);
+
+    Winapi_SetLastError(mutex != NULL ? 0 : ERROR_NOT_ENOUGH_MEMORY);
+    return mutex;
 }
 
 uint32_t CCALL CreatePipe_c(PTR32(void) *hReadPipe, PTR32(void) *hWritePipe, void *lpPipeAttributes, uint32_t nSize)

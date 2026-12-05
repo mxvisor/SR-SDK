@@ -112,6 +112,7 @@ typedef enum _handle_types_ {
     HT_EVENT,
     HT_THREAD,
     HT_SEMAPHORE,
+    HT_MUTEX,
     HT_MAPPING
 } handle_types;
 
@@ -175,8 +176,10 @@ extern "C" {
 void Winapi_SetCommandLine(int argc, char *argv[]);
 /* WinApi-user32.c: calls the window procedure the guest registered */
 uint32_t Winapi_CallWndProc(uint32_t hwnd, uint32_t uMsg, uint32_t wParam, uint32_t lParam);
-/* CloseHandle of a thread or a semaphore */
+/* CloseHandle of a thread, a semaphore or a mutex */
 uint32_t Winapi_CloseObject(handle hObject);
+/* a mutex (CreateMutexA), owned by the calling thread when initially_owned; NULL without memory */
+void *Winapi_CreateMutex(int initially_owned);
 /* a suspended guest thread stops here: every wait and Sleep pass through it */
 void Winapi_ThreadCheckpoint(void);
 /* SetThreadPriority of a thread handle or of the current thread (pseudo handle: NULL) */
