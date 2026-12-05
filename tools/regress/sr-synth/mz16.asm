@@ -23,7 +23,8 @@
 ; A real-mode DOS program (an MZ executable with 16-bit code and two segment
 ; relocations), made by nasm -f bin: movzx/movsx in 16-bit code, with and
 ; without the operand size prefix; a segment register from a 32-bit register;
-; a call and a return with the operand size prefix (a dword return address).
+; calls, jumps and returns with the operand size prefix (dword return
+; addresses, far pointers m16:32, a target in a 32-bit register).
 
 bits 16
 org 0
@@ -42,6 +43,10 @@ hdr:
 relocs:
     dw r1 - img + 1, 0
     dw r2 - img + 1, 0
+    dw r3 - img, 0
+    dw r4 - img, 0
+    dw r5 - img, 0
+    dw r6 - img, 0
 relocs_end:
     align 16, db 0
 img:
@@ -62,6 +67,27 @@ r1: mov ax, (dat - img) / 16
     call sub1
     db 0x66, 0xe8                       ; call sub2 (o32: pushes a dword)
     dd sub2 - ($ + 4)
+    pushf                               ; a dword of flags for iretd
+    pushf
+    db 0x66, 0x9a                       ; call far iret_sub (o32), back with iretd
+    dd iret_sub - img
+r3: dw 0
+    db 0x66, 0x9a                       ; call far far_sub (o32), back with retf (o32)
+    dd far_sub - img
+r4: dw 0
+    db 0x66, 0xff, 0x1e                 ; call far [fp32] (m16:32)
+    dw fp32 - dat
+    db 0x66, 0x9a                       ; call far far_jmp (o32), on with jmp far [fp32]
+    dd far_jmp - img
+r5: dw 0
+    mov edx, sub1 - img
+    db 0x66, 0xff, 0xd2                 ; call edx
+    push ax                             ; a dword for ret 4
+    push ax
+    db 0x66, 0xe8                       ; call sub3 (o32), back with ret 4 (o32)
+    dd sub3 - ($ + 4)
+    db 0x66, 0xe8                       ; call sub4 (o32), on with jmp edx to sub2
+    dd sub4 - ($ + 4)
 r2: mov ax, (dat - img) / 16
     mov es, ax
     db 0x66, 0x8e, 0xc1                 ; mov es, ecx (the low word of ecx)
@@ -74,10 +100,25 @@ sub1:
 sub2:
     inc ax
     db 0x66, 0xc3                       ; ret (o32: pops a dword)
+iret_sub:
+    db 0x66, 0xcf                       ; iretd
+far_sub:
+    inc bx
+    db 0x66, 0xcb                       ; retf (o32: pops dwords)
+far_jmp:
+    db 0x66, 0xff, 0x2e                 ; jmp far [fp32] (m16:32)
+    dw fp32 - dat
+sub3:
+    db 0x66, 0xc2, 4, 0                 ; ret 4 (o32)
+sub4:
+    mov edx, sub2 - img
+    db 0x66, 0xff, 0xe2                 ; jmp edx
     align 16, db 0
 dat:
 v1: dw 0x1111
 v2: dw 0x2222
+fp32: dd far_sub - img                ; a far pointer m16:32
+r6: dw 0
     align 16, db 0
 stk: times 256 db 0
 file_end:
