@@ -922,6 +922,8 @@ static int drop_event(SDL_Event *event)
     return input_take(event, 1);
 }
 
+/* WinApi-dinput.c: the event of SetEventNotification of the keyboard or the mouse */
+extern void Winapi_DInputNotify(int mouse);
 
 static int find_event(SDL_Event *event, int remove, int wait)
 {
@@ -957,6 +959,12 @@ static int find_event(SDL_Event *event, int remove, int wait)
 
         /* the panel of the port took its events on the host's main thread */
         num_events = input_take(event, remove);
+        if (num_events > 0)
+        {
+            if ((event->type == SDL_KEYDOWN) || (event->type == SDL_KEYUP)) Winapi_DInputNotify(0);
+            else if ((event->type == SDL_MOUSEBUTTONDOWN) || (event->type == SDL_MOUSEBUTTONUP) ||
+                     (event->type == SDL_MOUSEMOTION) || (event->type == SDL_MOUSEWHEEL)) Winapi_DInputNotify(1);
+        }
         if ((num_events > 0) && (Winapi_DialogEvent(event) || Winapi_MenuBarEvent(event)))
         {
             /* a dialog or the window menu took it (WinApi-ui.h); when it has closed,

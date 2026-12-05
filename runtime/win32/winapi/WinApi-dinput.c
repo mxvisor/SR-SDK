@@ -81,7 +81,35 @@ enum { DEV_KEYBOARD = 1, DEV_MOUSE = 2, DEV_OTHER = 3, DEV_JOYSTICK = 4 };
 
 struct joy_device;
 typedef struct { uint32_t lpVtbl; uint32_t ref; uint32_t version; } di_object;
-typedef struct { uint32_t lpVtbl; uint32_t ref; int kind; struct joy_device *joy; } di_device;
+/* event: the event of SetEventNotification, set when the device's state changes;
+ * last_state: the state GetDeviceState gave last, to see that change */
+typedef struct { uint32_t lpVtbl; uint32_t ref; int kind; struct joy_device *joy; uint32_t event; uint8_t last_state[256]; } di_device;
+
+#ifdef __cplusplus
+extern "C"
+#endif
+uint32_t CCALL SetEvent_c(uint32_t a0);
+
+/* the keyboard and the mouse with an event (SetEventNotification): an event of
+ * the host's for them sets it (Winapi_DInputNotify, from the window's events) */
+static di_device *notify_device[3];
+
+void Winapi_DInputNotify(int mouse)
+{
+    di_device *d = notify_device[mouse ? DEV_MOUSE : DEV_KEYBOARD];
+
+    if ((d != NULL) && (d->event != 0)) SetEvent_c(d->event);
+}
+
+/* a state not as GetDeviceState gave it last time: the event, as when the device
+ * reports a change (a joystick has no host's event that would set it) */
+static void notify_state_change(di_device *d, const uint8_t *state, uint32_t size)
+{
+    if (size > sizeof(d->last_state)) size = sizeof(d->last_state);
+    if ((size == 0) || (memcmp(d->last_state, state, size) == 0)) return;
+    memcpy(d->last_state, state, size);
+    if (d->event != 0) SetEvent_c(d->event);
+}
 
 /* GUID_SysKeyboard 6F1D2B61-D5A0-11CF-BFC7-444553540000, GUID_SysMouse ...60 */
 static int guid_kind(const uint8_t *g)
@@ -968,6 +996,8 @@ uint32_t CCALL IDirectInput_CreateDevice_c(uint32_t a0, uint32_t a1, uint32_t a2
     d->ref = 1;
     d->kind = kind;
     d->joy = joy;
+    d->event = 0;
+    memset(d->last_state, 0, sizeof(d->last_state));
     if (kind == DEV_KEYBOARD) key_queue_init();
     if (kind == DEV_MOUSE) mouse_init();
     if (input_debug()) fprintf(stderr, "[dinput CreateDevice kind=%d -> %08x]\n", kind, GUEST_ADDR(d));
@@ -1267,6 +1297,7 @@ uint32_t CCALL IDirectInputDevice_GetDeviceState_c(uint32_t a0, uint32_t a1, uin
         if (d->joy->map == NULL) return DIERR_INVALIDPARAM;     /* no SetDataFormat */
         joy_fill_state(d->joy, out, a1);
         joy_rumble_update(d->joy);
+        notify_state_change(d, out, a1);
         return DI_OK;
     }
     memset(out, 0, a1);
@@ -1302,6 +1333,7 @@ uint32_t CCALL IDirectInputDevice_GetDeviceState_c(uint32_t a0, uint32_t a1, uin
         if (input_debug() && (axes[0] || axes[1] || axes[2] || out[12] || out[13]))
             fprintf(stderr, "[dinput mouse state %d %d %d %02x %02x]\n", axes[0], axes[1], axes[2], out[12], out[13]);
     }
+    notify_state_change(d, out, a1);
     return DI_OK;
 }
 
@@ -1363,7 +1395,14 @@ uint32_t CCALL IDirectInputDevice_SetDataFormat_c(uint32_t a0, uint32_t a1)
     if (d->kind != DEV_JOYSTICK) return DI_OK;
     return joy_set_format(d->joy, a1);
 }
-uint32_t CCALL IDirectInputDevice_SetEventNotification_c(uint32_t a0, uint32_t a1) { (void)a0; (void)a1; return DI_OK; }
+uint32_t CCALL IDirectInputDevice_SetEventNotification_c(uint32_t a0, uint32_t a1)
+{
+    di_device *d = (di_device *)GUEST_MEM(a0);
+
+    d->event = a1;
+    if ((d->kind == DEV_KEYBOARD) || (d->kind == DEV_MOUSE)) notify_device[d->kind] = (a1 != 0) ? d : NULL;
+    return DI_OK;
+}
 uint32_t CCALL IDirectInputDevice_SetCooperativeLevel_c(uint32_t a0, uint32_t a1, uint32_t a2)
 {
     (void)a1;
