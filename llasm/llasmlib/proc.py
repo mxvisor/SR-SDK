@@ -24,7 +24,7 @@
 
 import os
 
-from .emit import add_output_line, get_addr_to_int32, get_int32_to_ptr, get_load_type, get_new_label, get_new_temporary_register, get_parameter_read_addr, get_parameter_read_value, store_temporary_register_to_reg, writeback_register, writeback_registers
+from .emit import add_output_line, get_addr_to_int32, get_int32_to_ptr, get_load_type, get_new_label, get_new_temporary_register, get_parameter_read_addr, get_parameter_read_value, get_volatile_prefix, store_temporary_register_to_reg, writeback_register, writeback_registers
 from .expr import _s32, _to_long, calculate_expr_value, replace_defines_in_expr
 from .source import get_current_params, get_current_params2, write_error2
 from .state import G, Param, ProcInstr
@@ -337,7 +337,7 @@ def _emit_load(c):
         src = get_parameter_read_addr(c.paramvals[1], "i32")
         dst = get_new_temporary_register()
 
-        add_output_line(dst + " = load " + get_load_type("i32") + " " + src + ", align " + c.paramvals[2].value)
+        add_output_line(dst + " = load " + get_volatile_prefix() + get_load_type("i32") + " " + src + ", align " + c.paramvals[2].value)
 
         store_temporary_register_to_reg(dst, c.paramvals[0].value, c.last_reg_write[0])
 
@@ -350,7 +350,7 @@ def _emit_load8s(c):
         tmpdst = get_new_temporary_register()
         dst = get_new_temporary_register()
 
-        add_output_line(tmpdst + " = load " + get_load_type(srctype) + " " + src + ", align " + c.paramvals[2].value)
+        add_output_line(tmpdst + " = load " + get_volatile_prefix() + get_load_type(srctype) + " " + src + ", align " + c.paramvals[2].value)
         add_output_line(dst + " = " + extinstr + " " + srctype + " " + tmpdst + " to i32")
 
         store_temporary_register_to_reg(dst, c.paramvals[0].value, c.last_reg_write[0])
@@ -360,7 +360,7 @@ def _emit_store(c):
         src = get_parameter_read_value(c.paramvals[0])
         dst = get_parameter_read_addr(c.paramvals[1], "i32")
 
-        add_output_line("store i32 " + src + ", i32* " + dst + ", align " + c.paramvals[2].value)
+        add_output_line("store " + get_volatile_prefix() + "i32 " + src + ", i32* " + dst + ", align " + c.paramvals[2].value)
 
 
 def _emit_store8(c):
@@ -371,7 +371,7 @@ def _emit_store8(c):
         src2 = get_new_temporary_register()
 
         add_output_line(src2 + " = trunc i32 " + src + " to " + srctype)
-        add_output_line("store " + srctype + " " + src2 + ", " + srctype + "* " + dst + ", align " + c.paramvals[2].value)
+        add_output_line("store " + get_volatile_prefix() + srctype + " " + src2 + ", " + srctype + "* " + dst + ", align " + c.paramvals[2].value)
 
 
 def _emit_ext8s(c):

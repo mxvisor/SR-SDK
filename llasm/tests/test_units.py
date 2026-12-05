@@ -100,11 +100,11 @@ endp
     # the flags of llasm_fuzz.py's first set, and those of a game's build (scons/game.py)
     FLAGS = ([], ["-O", "-m64", "-inline-idiv", "-pic", "-ptrofs"])
 
-    def llasm(self, flags):
+    def llasm(self, flags, program=None):
         with tempfile.TemporaryDirectory() as d:
             src = os.path.join(d, "t.llasm")
             with open(src, "w") as f:
-                f.write(self.PROGRAM)
+                f.write(self.PROGRAM if program is None else program)
             r = subprocess.run([sys.executable, os.path.join(LLASM_DIR, "llasm.py"), src] + flags,
                                capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -121,6 +121,24 @@ endp
             self.assertRegex(ir, r"%(\d+) = trunc i32 %\d+ to i8\nstore i8 %\1, i8\* @dl_one, align 1\n")
             self.assertRegex(ir, r"%(\d+) = trunc i32 %\d+ to i16\n"
                                  r"store i16 %\1, i16\* bitcast \(i8\* @dl_one to i16\*\), align 2\n")
+
+    def test_volatile_guest_memory(self):
+        program = """datasegment seg0
+dlabel dl_one global
+db 4 dup 1
+endd
+proc p_main public
+    load eax, dl_one, 4
+    store eax, dl_one, 4
+endp
+"""
+        for flags in self.FLAGS:
+            ir = self.llasm(flags, program)
+            self.assertNotRegex(ir, r"load volatile")
+            self.assertNotRegex(ir, r"store volatile")
+            ir = self.llasm(flags + ["-volatile-guest-memory"], program)
+            self.assertRegex(ir, r"%\d+ = load volatile i32, ")
+            self.assertRegex(ir, r"store volatile i32 %\d+, ")
 
 
 if __name__ == "__main__":

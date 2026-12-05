@@ -53,6 +53,13 @@ def get_load_type(type):
         return type + ", " + type + "*"
 
 
+def get_volatile_prefix():
+    if G.volatile_guest_memory:
+        return "volatile "
+    else:
+        return ""
+
+
 def get_reg64_value(name):
     regnumstr = G.register64_numbers_str[name]
 

@@ -30,7 +30,10 @@ python3 llasm_compare.py -I <dir> FILE... # the .llasm of a game, with its inclu
 need no D build): quick by default, `--full` before a commit.
 
 The port also has what `llasm.d` has not, for the games of this SDK (`not reg`;
-`store8`/`store16` to a data label; `-guest-data-in-memory`). The fuzz writes only
+`store8`/`store16` to a data label; `-guest-data-in-memory`;
+`-volatile-guest-memory`, which keeps the guest's memory accesses where the
+guest put them, for the games whose threads share its memory and poll it in
+spin loops). The fuzz writes only
 the language the two share: `PORT_ONLY` of `llasm_fuzz.py` replaces a form of the
 port by the one of `llasm.d`, or leaves the instruction out. An extension is
 tested by `PortOnly` of `tests/test_units.py`, against the IR the port has to

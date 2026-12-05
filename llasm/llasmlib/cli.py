@@ -92,6 +92,8 @@ def _parse_options(args):
             G.no_tail_calls = True
         elif a == "-guest-data-in-memory":
             G.guest_data_in_memory = True
+        elif a == "-volatile-guest-memory":
+            G.volatile_guest_memory = True
         elif a == "-p":
             G.output_preprocessed_file = True
         elif a == "-pic":

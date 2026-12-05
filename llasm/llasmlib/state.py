@@ -173,6 +173,7 @@ def reset_state():
     # the guest's data segments are copied into the guest's memory, so that
     # the guest reaches them at the addresses they had in the original program
     G.guest_data_in_memory = False
+    G.volatile_guest_memory = False
     G.pointer_size_64 = False
     G.pointers_with_offset = False
     G.inline_idiv_instr = False
