@@ -117,6 +117,12 @@ extern "C" const char real16_ne_names[];
 /* the guest memory a real-mode program reaches: the megabyte and the 64 KiB
  * above it (FFFF:FFFF) */
 #define REAL_MEMORY_END 0x110000u
+#ifndef GAME_DOS_REAL16_MEMORY
+/* the guest memory of a real-mode program: REAL_MEMORY_END, or more for one in
+ * the unreal mode (SR.cfg real_mode_unreal), which reaches beyond the megabyte
+ * with 32-bit addresses; at most GAME_GUEST_LOW_MEMORY() of Game_hooks.h */
+#define GAME_DOS_REAL16_MEMORY REAL_MEMORY_END
+#endif
 
 #define FLAG_CF 0x0001u
 #define FLAG_PF 0x0004u
@@ -138,7 +144,7 @@ static inline uint8_t *mem(uint32_t linear)
 #ifdef GAME_DOS_NE16
     return (uint8_t *)GAME_GUEST32_TO_PTR(linear);
 #else
-    return (uint8_t *)GAME_GUEST32_TO_PTR(linear & 0x1fffffu);
+    return (uint8_t *)GAME_GUEST32_TO_PTR(linear < GAME_DOS_REAL16_MEMORY ? linear : (linear & 0x1fffffu));
 #endif
 }
 
@@ -282,6 +288,52 @@ extern "C" void CCALL x86_verify16(CPU, uint32_t selector, uint32_t kind)
     cpu->_eflags = ok ? (cpu->_eflags | FLAG_ZF) : (cpu->_eflags & ~FLAG_ZF);
 }
 #endif
+
+/* The way of a real-mode program to the unreal mode: lgdt, PE on in CR0, a
+ * segment register loaded with a selector (its base from the GDT), PE off;
+ * the base stays until the register is loaded again.  SR translates lgdt,
+ * mov cr0, lmsw and smsw always, a load of a segment register with
+ * real_mode_unreal (SR.cfg) as x86_segment_unreal16.  The limits are not
+ * kept: every segment reaches the 4 GiB (of GAME_DOS_REAL16_MEMORY). */
+extern "C" {
+uint32_t x86_cr0 = 0x10u;
+}
+static uint32_t gdt_base, gdt_limit;
+
+/* lgdt: the limit and the base at linear; a 24-bit base, or with o32 (66) a
+ * 32-bit one */
+extern "C" void CCALL x86_lgdt16(CPU, uint32_t linear, uint32_t o32)
+{
+    uint32_t base;
+
+    (void)cpu;
+    memcpy(&base, mem(linear + 2), 4);
+    gdt_limit = rd16(linear);
+    gdt_base = o32 ? base : (base & 0xffffffu);
+}
+
+/* a load of a segment register (0 ES, 1 CS, 2 SS, 3 DS, 4 FS, 5 GS) with
+ * real_mode_unreal: segment << 4, or while PE is on the base of the
+ * descriptor of the selector in the GDT */
+extern "C" void CCALL x86_segment_unreal16(CPU, uint32_t segment, uint32_t value)
+{
+    static uint32_t * const bases[6] = { &x86_es, &x86_cs, &x86_ss, &x86_ds, &x86_fs, &x86_gs };
+    uint32_t base;
+
+    (void)cpu;
+    segment = segment < 6 ? segment : 3;
+    value &= 0xffffu;
+    if (!(x86_cr0 & 1u)) base = value << 4;
+    else if ((value & ~7u) == 0) base = 0;   /* the null selector */
+    else if ((value & 4u) || (value | 7u) > gdt_limit) {
+        fprintf(stderr, GAME_NAME ": selector %04X is not in the GDT (limit %04X)\n", value, gdt_limit);
+        base = 0;
+    } else {
+        const uint8_t *descriptor = mem(gdt_base + (value & ~7u));
+        base = descriptor[2] | ((uint32_t)descriptor[3] << 8) | ((uint32_t)descriptor[4] << 16) | ((uint32_t)descriptor[7] << 24);
+    }
+    *bases[segment] = base;
+}
 
 static uint16_t pop16(_cpu *cpu)
 {
@@ -2490,8 +2542,9 @@ uint32_t Game_Dos16Start(void *cpu_pointer)
     uint8_t *data;
     uint32_t header, image, relocs, count, base = GAME_DOS_REAL16_SEGMENT;
 
-    if (commit_guest_low(REAL_MEMORY_END) != 0) {
-        fprintf(stderr, GAME_NAME ": no guest memory for the real-mode megabyte\n");
+    if (commit_guest_low(GAME_DOS_REAL16_MEMORY) != 0) {
+        fprintf(stderr, GAME_NAME ": no guest memory for the real-mode program (%u KiB; GAME_GUEST_LOW_MEMORY)\n",
+                GAME_DOS_REAL16_MEMORY >> 10);
         return 0;
     }
     file = NULL;

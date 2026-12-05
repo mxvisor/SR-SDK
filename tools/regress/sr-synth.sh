@@ -46,6 +46,9 @@
 #   pe_asm   nasm + i686-w64-mingw32-gcc: sr-synth/pe_asm.asm
 #   pe_c     i686-w64-mingw32-gcc: sr-synth/pe_c.c
 #   mz16     nasm: sr-synth/mz16.asm
+#   mz16u    nasm: sr-synth/mz16u.asm, a real-mode program that goes to the
+#            unreal mode, with sr-synth/mz16u.cfg (real_mode_unreal)
+# An input's sr-synth/NAME.cfg, when there is one, is SR's SR.cfg for it.
 #
 # Output: one line per commit and input:
 #   COMMIT <TAB> INPUT <TAB> HASH <TAB> LLVM
@@ -93,6 +96,7 @@ INPUTS=""
 add_input() {   # NAME KIND
     [ -z "$SR_ONLY" ] || echo "$1" | grep -Eq -- "$SR_ONLY" || return 0
     echo "$2" > "$IN/$1.kind"
+    [ ! -f "$SRC/$1.cfg" ] || cp "$SRC/$1.cfg" "$IN/$1.cfg"
     [ "$2" != win32 ] || pe_entry "$IN/$1.exe" > "$IN/$1.sci"
     INPUTS="$INPUTS $1"
 }
@@ -115,8 +119,10 @@ fi
 if have nasm; then
     nasm -f bin -o "$IN/mz16.exe" "$SRC/mz16.asm"
     add_input mz16 real16
+    nasm -f bin -o "$IN/mz16u.exe" "$SRC/mz16u.asm"
+    add_input mz16u real16
 else
-    echo "mz16: skipped (needs nasm)" >&2
+    echo "mz16, mz16u: skipped (needs nasm)" >&2
 fi
 [ -n "$INPUTS" ] || { echo "$0: no input could be built" >&2; exit 2; }
 
@@ -178,9 +184,10 @@ for commit in "$@"; do
         d="$out/$name"; mkdir -p "$d"
         kind=$(cat "$IN/$name.kind")
         [ ! -f "$IN/$name.sci" ] || cp "$IN/$name.sci" "$d/code_entry_points.sci"
+        [ ! -f "$IN/$name.cfg" ] || cp "$IN/$name.cfg" "$d/SR.cfg"
         rc=0
         ( cd "$d" && "$tree/SR/SR.exe" "$IN/$name.exe" "$name.llasm" > sr.out 2> sr.err ) || rc=$?
-        rm -f "$d/code_entry_points.sci"
+        rm -f "$d/code_entry_points.sci" "$d/SR.cfg"
         # SR's messages carry the time: drop it, so that they can be compared
         sed -i 's/^20[0-9-]* [0-9:.]*: //' "$d/sr.err"
         if [ $rc -ne 0 ] || [ ! -f "$d/$name.llasm" ]; then
