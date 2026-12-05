@@ -121,6 +121,40 @@ static void Crash_Symbol(FILE *f, uintptr_t value)
     }
 }
 
+/* the words of the host stack that point into a module (the return address of
+ * the code that jumped away first) */
+static void Crash_HostStack(FILE *f, uintptr_t sp)
+{
+    uintptr_t stack[32];
+    unsigned int index;
+    Dl_info info;
+
+    if (!Crash_Copy(stack, sp, sizeof(stack))) return;
+    fprintf(f, "  host stack, code:\n");
+    for (index = 0; index < 32; index++)
+        if (stack[index] != 0 && dladdr((void *)stack[index], &info) != 0 && info.dli_fbase != NULL)
+            fprintf(f, "  [rsp+%02x] %s+0x%" PRIxPTR "\n", index * 8, info.dli_fname, stack[index] - (uintptr_t)info.dli_fbase);
+}
+
+/* the words of the guest stack that are return addresses into the recompiled
+ * code (pointer_offset + word lies in a module): module+offset, for addr2line */
+static void Crash_GuestCode(FILE *f)
+{
+    uint32_t regs[8], stack[64];
+    unsigned int index;
+    Dl_info info;
+
+    if (!Game_GuestRegisters(regs) || !Crash_Copy(stack, (uintptr_t)pointer_offset + regs[4], sizeof(stack))) return;
+    fprintf(f, "  guest stack, code:\n");
+    for (index = 0; index < 64; index++)
+    {
+        uintptr_t value = (uintptr_t)pointer_offset + stack[index];
+
+        if (stack[index] != 0 && dladdr((void *)value, &info) != 0 && info.dli_fbase != NULL)
+            fprintf(f, "  [esp+%02x] %s+0x%" PRIxPTR "\n", index * 4, info.dli_fname, value - (uintptr_t)info.dli_fbase);
+    }
+}
+
 static void Crash_Report(FILE *f, int sig, uintptr_t addr, uintptr_t pc, const ucontext_t *context)
 {
     fprintf(f, "\nCRASH: signal %d (%s) at %p, pc %p", sig, strsignal(sig), (void *)addr, (void *)pc);
@@ -139,6 +173,7 @@ static void Crash_Report(FILE *f, int sig, uintptr_t addr, uintptr_t pc, const u
                 (unsigned long long)g[REG_RSI], (unsigned long long)g[REG_RDI], (unsigned long long)g[REG_RBP], (unsigned long long)g[REG_RSP],
                 (unsigned long long)g[REG_R8], (unsigned long long)g[REG_R9], (unsigned long long)g[REG_R10], (unsigned long long)g[REG_R11],
                 (unsigned long long)g[REG_R12], (unsigned long long)g[REG_R13], (unsigned long long)g[REG_R14], (unsigned long long)g[REG_R15]);
+        Crash_HostStack(f, (uintptr_t)g[REG_RSP]);
     }
 #elif defined(__aarch64__)
     {
@@ -152,6 +187,7 @@ static void Crash_Report(FILE *f, int sig, uintptr_t addr, uintptr_t pc, const u
     (void)context;
 #endif
     Crash_Guest(f);
+    Crash_GuestCode(f);
     fflush(f);
 }
 
