@@ -22,7 +22,7 @@
 #
 
 # One command that answers "did I break anything?": SR's output for the reference
-# games, a build of every game, a smoke test of every port under Linux and Wine,
+# games and for synthetic executables built from source (through llasm.py, opt and llc), a build of every game, a smoke test of every port under Linux and Wine,
 # several runs of each port at different load addresses (ASLR), the hashes of
 # the llasm output, the conversion of the disc images (tools/image), the names and the layout of the
 # game repositories, and the Win32 stubs they link. The result is compared with the reference
@@ -31,8 +31,8 @@
 #
 #   run_all.sh [options] [GAME...]          (GAME: ids of games.tsv; default all)
 #
-#   --only LIST      run only these checks, a comma list of: sr build smoke d3d aslr llasm image prefixes layout stubs
-#   --sr COMMIT      the SR commit to check (default HEAD of SR-SDK/SR; @worktree:
+#   --only LIST      run only these checks, a comma list of: sr synth build smoke d3d aslr llasm image prefixes layout stubs
+#   --sr COMMIT      the SR commit to check, by sr and synth (default HEAD of SR-SDK/SR; @worktree:
 #                    the checkout with its uncommitted changes)
 #   --run-secs N     how long a smoke test lets the game run (default 15)
 #   --save-ref       write this run as the new reference (CONF/ref/results.tsv)
@@ -40,17 +40,18 @@
 #   --no-wine        smoke tests under Linux only
 #
 # Needs: scons, make, MinGW-w64 and Wine (for the windows builds and tests), Xvfb,
-# ImageMagick (import, convert), 7z, unrar, dosbox, nasm (see sr-regression.sh).
+# ImageMagick (import, convert), 7z, unrar, dosbox, nasm (see sr-regression.sh and
+# sr-synth.sh), LLVM (opt, llc).
 # Environment: REGRESS_OUT (reports and logs, default <workspace>/cache/sdk-regress), REGRESS_CONF,
 # DOS_RECOMP_ROOT (see lib.sh and sr-regression.sh).
 #
 # Results go to $REGRESS_OUT/results.tsv, TAB-separated:
 #   CHECK  SUBJECT  STATUS  DETAIL
-# CHECK is sr, build, smoke, d3d, aslr, llasm-gen, llasm-llvm, image, prefixes, layout or stubs; STATUS is ok, fail or
+# CHECK is sr, synth, build, smoke, d3d, aslr, llasm-gen, llasm-llvm, image, prefixes, layout or stubs; STATUS is ok, fail or
 # changed. A row of the comparison is: same | REGRESSION | improved | CHANGED | new.
 # Exit status: 1 if there is a REGRESSION or a CHANGED, else 0.
 . "$(dirname "$0")/lib.sh"
-ONLY="sr build smoke aslr llasm image prefixes layout stubs d3d"; SR_COMMIT=HEAD; RUN_SECS=15; SAVE=0; WINE=1; JOBS=4; GAMES=()
+ONLY="sr synth build smoke aslr llasm image prefixes layout stubs d3d"; SR_COMMIT=HEAD; RUN_SECS=15; SAVE=0; WINE=1; JOBS=4; GAMES=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --only) ONLY=$(echo "$2" | tr ',' ' '); shift ;;
@@ -74,6 +75,19 @@ if want sr; then
     echo "## sr: $SR_COMMIT" >&2
     "$REGRESS_DIR/sr-regression.sh" "$OUT/sr" "$SR_COMMIT" | tee "$OUT/sr-hashes.txt" | while IFS=$'\t' read -r _ kind dir backend hash; do
         add "$(printf 'sr\t%s:%s:%s\tok\t%s' "$kind" "$dir" "$backend" "$hash")"
+    done
+fi
+
+# SR on the synthetic executables of sr-synth/: ok if its output goes through llasm.py,
+# opt and llc; the detail is the hash of the output, then the step that failed, if one did
+if want synth; then
+    echo "## synth: $SR_COMMIT" >&2
+    SR_ONLY= "$REGRESS_DIR/sr-synth.sh" "$OUT/synth" "$SR_COMMIT" | tee "$OUT/synth-hashes.txt" | while IFS=$'\t' read -r _ input hash llvm; do
+        if [ "$llvm" = ok ]; then
+            add "$(printf 'synth\t%s\tok\t%s' "$input" "$hash")"
+        else
+            add "$(printf 'synth\t%s\tfail\t%s (%s)' "$input" "$hash" "$llvm")"
+        fi
     done
 fi
 
@@ -227,6 +241,7 @@ with open(ref, 'w') as out:
     out.writelines(merged[k] for k in sorted(merged))
 PY2
     want sr && cp "$OUT/sr-hashes.txt" "$CONF/ref/sr-hashes.txt"
+    want synth && cp "$OUT/synth-hashes.txt" "$CONF/ref/synth-hashes.txt"
     echo "reference saved: $REF" >&2
     exit 0
 fi
@@ -248,16 +263,16 @@ only, games, wine = set(sys.argv[3].split()), set(sys.argv[4].split()), sys.argv
 
 def expected(key):
     # a row of the reference this run should have made too: of a check it ran, for a
-    # game it ran (sr: not per game; prefixes and stubs: also the SDK), not of Wine with --no-wine
+    # game it ran (sr, synth: not per game; prefixes and stubs: also the SDK), not of Wine with --no-wine
     kind, subject = key
     if kind.split('-')[0] not in only or (not wine and subject.endswith(':wine')):
         return False
-    return kind == 'sr' or subject.split(':')[0] in games or (kind in ('prefixes', 'stubs') and subject == 'sdk')
+    return kind in ('sr', 'synth') or subject.split(':')[0] in games or (kind in ('prefixes', 'stubs') and subject == 'sdk')
 
 def unchanged(key):
-    # sr and image rows carry the output hash: a different hash is a change; a llasm row
+    # sr, synth and image rows carry the output hash: a different hash is a change; a llasm row
     # says changed against the listing of ref/, which --save-ref renews: changed is a change
-    if key[0] in ('sr', 'image'):
+    if key[0] in ('sr', 'synth', 'image'):
         return now[key][1] == ref[key][1]
     return not (key[0].startswith('llasm-') and now[key][0] == 'changed')
 

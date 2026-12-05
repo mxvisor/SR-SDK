@@ -8,6 +8,7 @@ not the SDK's (see [Regression data](#regression-data)):
 | Check | What | Tool |
 |---|---|---|
 | `sr` | SR's output (hashes) for SR's reference games (`SR/SR-games/` of DOS, `SR/SRW-games/` of Windows; the inputs and their backends are the data's `sr-inputs.sh`) | `sr-regression.sh` |
+| `synth` | SR on small executables built from `sr-synth/` (no game images needed): the hash of the output, and `ok` only if it goes through `llasm.py`, `opt` and `llc` as a game's build does it | `sr-synth.sh` |
 | `build` | `make linux` and `make windows` of every game | `build_all.sh` |
 | `d3d` | `smoke` again for a game's renderer variants (column 9 of `games.tsv`, e.g. a DirectDraw or a software Direct3D renderer beside the default one, which is `smoke`); the screenshots are in `smoke/` | `smoke.sh` (`SMOKE_EXTRA`, `SMOKE_LABEL`) |
 | `smoke` | the port starts under Xvfb, runs, closes by `WM_DELETE_WINDOW`, exits by itself and leaves no process; Linux and Wine | `smoke.sh`, `xclose.py` |
@@ -21,6 +22,7 @@ not the SDK's (see [Regression data](#regression-data)):
 ```sh
 tools/regress/run_all.sh                    # everything, all games
 tools/regress/run_all.sh --only sr          # SR's output for the reference games only
+tools/regress/run_all.sh --only synth --sr @worktree   # a minute: SR on the synthetic inputs
 tools/regress/run_all.sh --only build,smoke ID...   # ids of games.tsv
 tools/regress/run_all.sh --jobs 2           # smoke and aslr run 4 at a time by default
 tools/regress/run_all.sh --sr @worktree     # SR with its uncommitted changes
@@ -70,9 +72,9 @@ overrides the root), best a repository of its own, since the reference changes w
   looks for, and `*` lines for games no repository ports (SR's reference games).
 - `sr-inputs.sh`: sourced by `sr-regression.sh`: gets the executables of SR's reference
   games from the user's images, checks their sha256 and lists the inputs (`INPUTS`).
-- `ref/`: the reference run: `results.tsv` (build, smoke, sr), `llasm-<game>.txt`
-  (hashes of the llasm output of each game), `sr-hashes.txt` (SR's output per input,
-  with the commit it was taken at).
+- `ref/`: the reference run: `results.tsv` (build, smoke, sr, synth, ...), `llasm-<game>.txt`
+  (hashes of the llasm output of each game), `sr-hashes.txt` and `synth-hashes.txt` (SR's
+  output per input, with the commit it was taken at).
 
 `lib.sh` (shell) and `regress_conf.py` (Python) find it for the scripts.
 
@@ -105,6 +107,10 @@ input, `COMMIT INPUT HASH LLVM` (LLVM: `ok` or the step that failed, its log bes
 output in `WORKDIR/out-COMMIT/INPUT/`); with several commits, each input is compared with
 the first commit's (`same` or `CHANGED`, the diff in WORKDIR). The exit status is 1 on
 any failure or change, so after an intended change read the diff rather than the status.
+In `run_all.sh` it is the check `synth`, of the `--sr` commit: a row per input, `ok` with
+the hash, or `fail` with the hash and the step that failed; its outputs are in
+`$REGRESS_OUT/synth/`. A `CHANGED` there says only that the hash moved: to see how, run
+`sr-synth.sh` with the reference's commit (in `ref/synth-hashes.txt`) and the new one.
 
 ## smoke.sh
 
@@ -131,7 +137,7 @@ Under Wine a fixed base is not an error, only a run that dies is.
 
 1. Run `run_all.sh`; look at every `CHANGED` and `REGRESSION`.
 2. When all of them are explained, `run_all.sh --save-ref` and commit `ref/` of the data. It writes
-   `results.tsv`, `sr-hashes.txt` (with `sr`) and the `llasm-<game>.txt` of the games it ran
+   `results.tsv`, `sr-hashes.txt` (with `sr`), `synth-hashes.txt` (with `synth`) and the `llasm-<game>.txt` of the games it ran
    (with `llasm`); what the old listing said is left in the log as `was:` lines.
 
 `smoke` and `aslr` run `--jobs` games at a time; games that share a Wine prefix (column 7 of `games.tsv`) run under Wine one after another.
