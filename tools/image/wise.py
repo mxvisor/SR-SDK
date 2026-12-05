@@ -77,9 +77,24 @@ def read(path):
 
     start = header['end']
     script_offset = start + header['deflated_dib']
-    script = _inflate(data[script_offset:script_offset + header['deflated_script'] - 4],
-                      header['inflated_script'])
+    local = _zip_local(data, script_offset)
+    if local is not None:
+        # a Wise self-extracting ZIP: its components are local entries of a ZIP
+        data_offset, csize, usize, _ = local
+        script = _inflate(data[data_offset:data_offset + csize], usize)
+    else:
+        script = _inflate(data[script_offset:script_offset + header['deflated_script'] - 4],
+                          header['inflated_script'])
     return data, header, start, script
+
+
+def _zip_local(data, offset):
+    """The ZIP local file header at OFFSET: (offset of the compressed data, its
+    size, the inflated size, the CRC32), or None when there is no header."""
+    if data[offset:offset + 4] != b'PK\x03\x04':
+        return None
+    crc, csize, usize, name, extra = struct.unpack_from('<IIIHH', data, offset + 14)
+    return offset + 30 + name + extra, csize, usize, crc
 
 
 def _overlay_header(data, offset):
@@ -200,16 +215,27 @@ def extract(path, out):
     written = failed = 0
     written_paths = set()
     for name, deflate, crc_offset, size, crc in files(path):
-        if crc_offset + 4 > len(data):
-            continue
-        try:
-            content = _inflate(data[deflate:crc_offset], size)
-        except Exception:
-            continue
-        if (struct.unpack_from('<I', data, crc_offset)[0] != crc or
-                zlib.crc32(content) & 0xffffffff != crc):
-            failed += 1
-            continue
+        local = _zip_local(data, deflate)
+        if local is not None:
+            data_offset, csize, usize, zcrc = local
+            try:
+                content = _inflate(data[data_offset:data_offset + csize], usize)
+            except Exception:
+                continue
+            if (usize != size or zlib.crc32(content) & 0xffffffff != zcrc):
+                failed += 1
+                continue
+        else:
+            if crc_offset + 4 > len(data):
+                continue
+            try:
+                content = _inflate(data[deflate:crc_offset], size)
+            except Exception:
+                continue
+            if (struct.unpack_from('<I', data, crc_offset)[0] != crc or
+                    zlib.crc32(content) & 0xffffffff != crc):
+                failed += 1
+                continue
         rel = name.split('\\', 1)[1].replace('\\', '/')
         target = os.path.join(out, rel)
         os.makedirs(os.path.dirname(target), exist_ok=True)
