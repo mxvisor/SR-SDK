@@ -17,7 +17,10 @@
 # 4-aligned dword that points into the image is taken as a pointer (tables of
 # pointers, vtables, jump tables).  A constant that looks like an address is
 # a false positive.  A pointer into code must hit the start of an instruction
-# of the linear disassembly.  --no-data leaves the data sections out.
+# of the linear disassembly, or a 16-aligned address behind a padding byte (a
+# function the sweep went past); such a pointer is kept even when it reads as text
+# beside a tag of four letters.  A pointer into the uninitialized tail of a section
+# is 4-aligned.  --no-data leaves the data sections out.
 #
 # Output format matches SR's relocations.csv (see frontends/pe/SRW_loader.c LoadRelocations):
 #   0x<FixupAddress>,0x<TargetAddress>,[i]
@@ -34,7 +37,9 @@
 # A jump table inside a code section (jmp [reg*4 + table]) is not instructions:
 # its entries are added while they point at the start of an instruction, or near the
 # table (TABLE_REACH: the sweep that read the table as instructions misses the code
-# after it). A table whose first entry fails and second fits is indexed from 1.
+# after it), and its end is the start of an instruction. A table whose first entry
+# fails and second fits is indexed from 1.  A table read with a negated index (neg ecx; jmp
+# [ecx*4 + table], the memmove of MSVC) has its entries before the table as well.
 #
 # A table of records whose pointer field is not 4-aligned (a packed structure) is
 # found by its stride: --unaligned-runs takes the unaligned in-image dwords that
@@ -50,9 +55,10 @@
 #       a pointer in undecoded bytes -- when it is the start of an instruction and what
 #       follows reads as code (CODE_PROBE instructions up to a jump, none of them 00 00)
 #   fixup_do_not_interpret_as_code.sci   data in code: tables read through a memory operand
-#       (mov dl, [edi+tbl]; jmp [reg*4+tbl]) and immediates that fail the probe (a structure
+#       (mov dl, [edi+tbl]: always; jmp [reg*4+tbl]: unless it reads as code) and immediates that fail the probe (a structure
 #       of a static library, push offset c_dfDIKeyboard): SR must not decode them
-#   displaced_labels.sci                 the base of a table indexed from 1, which lies inside
+#   displaced_labels.sci                 the base of a table read with a negated index, named from
+#       its lowest entry (loc_X,-D); the base of a table indexed from 1, which lies inside
 #       the instruction before the table: SR names it by the label at the end of that
 #       instruction minus the distance (loc_X,D: loc_X is loc_<X+D>-D)
 #
@@ -60,6 +66,7 @@
 
 from __future__ import annotations
 
+import bisect
 import os
 import struct
 import sys
@@ -130,6 +137,10 @@ BITWISE = ("test", "and", "or", "xor")
 # instructions by the linear sweep
 TABLE_REACH = 0x400
 
+# how far into a variable of the uninitialized data, from an address the code
+# takes, a pointer of the data may point (an element of an array, a field)
+UNINIT_REACH = 0x80
+
 # how far apart two neighbouring pointers of a table that reads as text may be
 PTR_NEAR = 0x18000
 # how many instructions after an immediate's target must read as code
@@ -143,7 +154,8 @@ def find_relocations_in_sec(
     data: bytes, imgbase: int, imagesize: int,
     sec_va: int, sec_rsz: int, sec_rp: int,
     sec_ranges: list, secs: list, seen: set, rows: list, starts: set, tables: set,
-    immediates: set, memops: set, sizes: dict, raws: set,
+    immediates: set, memops: set, sizes: dict, raws: set, datareads: set, negtables: set,
+    absmem: set = None,
 ) -> None:
     raw = data[sec_rp : sec_rp + sec_rsz]
     if len(raw) == 0:
@@ -159,6 +171,7 @@ def find_relocations_in_sec(
 
     covered = bytearray(limit)
 
+    prev = [None]
     def process(insn):
         start = insn.address - code_base
         insn_len = insn.size
@@ -173,6 +186,10 @@ def find_relocations_in_sec(
         sizes[insn.address] = insn.size
         for m in re.finditer(r"\*4 \+ (0x[0-9a-f]+)\]", f"{insn.mnemonic} {insn.op_str}"):
             tables.add(int(m.group(1), 16))
+            # neg ecx; jmp [ecx*4 + table]: the entries lie before the table
+            if prev[0] is not None and prev[0].mnemonic == "neg" and f"[{prev[0].op_str}*4" in insn.op_str:
+                negtables.add(int(m.group(1), 16))
+        prev[0] = insn
 
         disasm_str = f"{insn.mnemonic} {insn.op_str}"
 
@@ -197,6 +214,11 @@ def find_relocations_in_sec(
                 immediates.add(src)
             else:
                 memops.add(src)
+                # no base register: [addr], [reg*4 + addr]
+                if absmem is not None and re.search(r"\[(?:e[a-z]{2}\*\d \+ )?" + val_str + r"\]", disasm_str):
+                    absmem.add(src)
+                if insn.mnemonic not in ("jmp", "call"):
+                    datareads.add(src)
             add_relocation(val, src, imgbase, seen, rows)
 
     for insn in md.disasm(raw, code_base, limit):
@@ -284,6 +306,7 @@ def find_relocations_in_data(
     data: bytes, imgbase: int, imagesize: int,
     sec_va: int, sec_rsz: int, sec_rp: int,
     sec_ranges: list, code_ranges: list, starts: set, seen: set, rows: list,
+    padded=lambda val: False, uninit=(), func_start=None, code_refs=(),
 ) -> None:
     raw = data[sec_rp : sec_rp + sec_rsz]
     base = imgbase + sec_va
@@ -310,10 +333,40 @@ def find_relocations_in_data(
             word = struct.unpack_from("<I", raw, o)[0]
             return texty(word) and not (plausible(word) and plausible(val)
                                         and abs(word - val) < PTR_NEAR)
-        if texty(val) and any(text_around(o) for o in (off - 4, off + 4)):
+        # a function behind padding is no text, even when its address reads as
+        # text ("P:F\0") beside a tag ("necS") in a table of records
+        if texty(val) and not padded(val) and any(text_around(o) for o in (off - 4, off + 4)):
             continue
-        if any(lo <= val < hi for lo, hi in code_ranges) and val not in starts:
+        if any(lo <= val < hi for lo, hi in code_ranges) and val not in starts and not padded(val):
             continue
+        # a pair of small shorts (x, y of a glyph: (16, 75) reads as 0x004B0010) beside
+        # another such pair ((13, 23)): a record of numbers, not a pointer
+        def short_pair(o):
+            if not 0 <= o <= len(raw) - 4:
+                return False
+            word = struct.unpack_from("<I", raw, o)[0]
+            return word != 0 and word & 0xFF00FF00 == 0
+        if val & 0xFF00 == 0 and any(short_pair(o) for o in (off - 4, off + 4)):
+            continue
+        # a writable section points into code at a function only (a callback): an
+        # instruction start inside one is a pair of shorts or a tag there ((38, 70)
+        # of a glyph reads as 0x00460026, "ENC\0" as 0x00434E45). A read-only one
+        # keeps them: the scope tables of the CRT point at its handlers inside functions
+        if (func_start is not None and any(lo <= val < hi for lo, hi in code_ranges)
+                and not func_start(val)):
+            continue
+        # the uninitialized tail of a section holds variables and arrays, not
+        # bytes of text: a pointer there is 4-aligned (a pair of words (1, 100)
+        # reads as 0x00640001)
+        if val & 3 and any(lo <= val < hi for lo, hi in uninit):
+            continue
+        # and it points into a variable the code takes the address of (an element
+        # of it at most UNINIT_REACH bytes on): the bytes of a bitmap in the data
+        # (a font of 4 KiB) read as 0x00600F00 now and then, 4-aligned too
+        if any(lo <= val < hi for lo, hi in uninit):
+            i = bisect.bisect_right(code_refs, val) - 1
+            if i < 0 or val - code_refs[i] > UNINIT_REACH:
+                continue
         add_relocation(val, base + off, imgbase, seen, rows)
 
 
@@ -359,7 +412,7 @@ def find_unaligned_runs(
                 break
 
 
-def write_sci(sci_dir, rows, code_ranges, starts, sizes, immediates, memops, raws,
+def write_sci(sci_dir, rows, code_ranges, starts, sizes, immediates, memops, datareads, negdown, raws,
               entries, from1, read):
     def in_code(v):
         return any(lo <= v < hi for lo, hi in code_ranges)
@@ -393,9 +446,11 @@ def write_sci(sci_dir, rows, code_ranges, starts, sizes, immediates, memops, raw
             insn = inside(val)
             if val in from1 and insn is not None:
                 displaced[val] = insn + sizes[insn] - val
-            elif insn is None and reads_as_code(val):
+            elif insn is None and src not in datareads and reads_as_code(val):
                 # a real pointer at the start of an instruction (a function
-                # pointer table, a vtable) -- SR takes it for code
+                # pointer table, a vtable) -- SR takes it for code; a table that
+                # mov reads (the byte index of a switch: 00 01 01 ... decodes as
+                # add [ecx], al) is data
                 code.add(val)
             else:
                 # a pointer that lands in the middle of an instruction: the
@@ -403,10 +458,16 @@ def write_sci(sci_dir, rows, code_ranges, starts, sizes, immediates, memops, raw
                 # it (it would report a fixup mismatch)
                 nocode.add(val)
         elif src in immediates or src in raws:
-            if inside(val) is None and reads_as_code(val):
+            # (a start the sweep missed, the end of a jump table, lies inside a
+            # misread instruction)
+            if (inside(val) is None or val in starts) and reads_as_code(val):
                 code.add(val)
             else:
                 nocode.add(val)
+    # a table read with a negated index: SR keeps the bytes of a label together, not
+    # the bytes before it -- the base is named from the lowest entry (loc_X,-D)
+    for base, low in negdown.items():
+        displaced[base] = low - base
     # a table read with a negative index ends where code begins (memcpy of MSVC)
     nocode -= code
     os.makedirs(sci_dir, exist_ok=True)
@@ -454,8 +515,12 @@ def main() -> int:
 
     starts = set()
     tables = set()
+    negtables = set()   # tables read with a negated index
+    negdown = {}        # their bases -> their lowest entries
     immediates = set()
     memops = set()
+    absmem = set()      # memory operands without a base register
+    datareads = set()
     sizes = {}
     raws = set()
     entries = set()     # sources of jump table entries
@@ -467,7 +532,8 @@ def main() -> int:
         code_ranges.append((imgbase + va, imgbase + va + max(vs, rsz)))
         find_relocations_in_sec(
             data, imgbase, imagesize, va, rsz, rp,
-            sec_ranges, secs, seen, rows, starts, tables, immediates, memops, sizes, raws,
+            sec_ranges, secs, seen, rows, starts, tables, immediates, memops, sizes, raws, datareads, negtables,
+            absmem,
         )
     # a function behind padding that the linear sweep went past
     def file_byte(addr):
@@ -486,8 +552,6 @@ def main() -> int:
         src, val = (int(x, 16) for x in row.split(",")[:2])
         return (src not in immediates or val in starts
                 or not any(lo <= val < hi for lo, hi in code_ranges))
-    if strict:
-        rows[:] = [r for r in rows if keep(r)]
     for base in sorted(tables):
         for lo, hi in code_ranges:
             if not lo <= base < hi:
@@ -515,12 +579,55 @@ def main() -> int:
                     add_relocation(val, addr, imgbase, seen, rows)
                     entries.add(addr)
                     addr += 4
+                # a table read with a negated index (the memmove of MSVC): its
+                # entries run down from the one before the base
+                down = base - 4
+                while base in negtables and imgbase + sec_va <= down:
+                    val = entry(down)
+                    if val is None:
+                        break
+                    add_relocation(val, down, imgbase, seen, rows)
+                    entries.add(down)
+                    down -= 4
+                if down + 4 < base:
+                    negdown[base] = down + 4
+                # code goes on after the table (push offset Func of a function there)
+                if addr > base and lo <= addr < hi:
+                    starts.add(addr)
+    uninit = [(imgbase + va + rsz, imgbase + va + vs)
+              for _n, va, vs, rsz, _rp, _c in secs if vs > rsz]
+    if strict:
+        rows[:] = [r for r in rows if keep(r)]
+        # a round number of the code (push 0x800000: a bit of a mask, a colour, a size)
+        # that falls in the uninitialized data is not an address unless the code reads
+        # there itself ([0x800000], [ecx*4 + 0x800000]); an offset from a register
+        # (lea ecx, [eax + 0x800000]) is a number too.  An address taken as a pointer
+        # turns a flag into the address of the port's data, other in every run
+        absolute = {int(r.split(",")[1], 16) for r in rows if int(r.split(",")[0], 16) in absmem}
+        def round_number(row):
+            src, val = (int(x, 16) for x in row.split(",")[:2])
+            return (any(lo <= src < hi for lo, hi in code_ranges) and src not in absmem
+                    and val & 0xFFFF == 0 and val not in absolute
+                    and any(lo <= val < hi for lo, hi in uninit))
+        rows[:] = [r for r in rows if not round_number(r)]
+    # the start of a function: 16-aligned in code behind a padding byte, an instruction
+    # start or not (the sweep, run off course by a jump table before the padding, went past)
+    def padded(val):
+        return (val & 15 == 0 and any(lo <= val < hi for lo, hi in code_ranges)
+                and file_byte(val - 1) in (0x90, 0xCC))
+    # a function start: behind padding, or 16-aligned right after a ret
+    def func_start(val):
+        return padded(val) or (val & 15 == 0 and file_byte(val - 1) == 0xC3)
+    # the addresses the code takes (the data scan below adds its own rows after)
+    code_refs = sorted({int(r.split(",")[1], 16) for r in rows
+                        if any(lo <= int(r.split(",")[0], 16) < hi for lo, hi in code_ranges)})
     if scan_data:
         for name, va, vs, rsz, rp, chars in secs:
             if rsz == 0 or name in (".rsrc", ".reloc", ".idata") or is_code(name, chars) or not (chars & 0x40):
                 continue
             find_relocations_in_data(data, imgbase, imagesize, va, rsz, rp,
-                                     sec_ranges, code_ranges, starts, seen, rows)
+                                     sec_ranges, code_ranges, starts, seen, rows, padded,
+                                     uninit, func_start if chars & 0x80000000 else None, code_refs)
             if unaligned:
                 find_unaligned_runs(data, imgbase, imagesize, va, rsz, rp,
                                     sec_ranges, code_ranges, starts, seen, rows)
@@ -533,7 +640,7 @@ def main() -> int:
                     off = rp + addr - imgbase - va
                     return data[off:min(off + n, rp + rsz)]
             return b""
-        write_sci(sci_dir, rows, code_ranges, starts, sizes, immediates, memops, raws,
+        write_sci(sci_dir, rows, code_ranges, starts, sizes, immediates, memops, datareads, negdown, raws,
                   entries, from1, read)
     with open(out, "w", encoding="ascii", newline="\n") as f:
         f.write("\n".join(rows))
