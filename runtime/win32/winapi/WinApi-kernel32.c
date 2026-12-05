@@ -524,11 +524,21 @@ static int is_d_drive_path(const char *path)
 static void redirect_d_drive(const char *src, char *dst)
 {
     const char *disc_dir = Game_CdDiscDir();
+    char rest[MAX_PATH];
+    const char *installed;
 
     if (!is_d_drive_path(src) || disc_dir[0] == 0)
     {
         snprintf(dst, MAX_PATH, "%s", src);
         return;
+    }
+    /* D:\<GAME_CD_INSTALLED_DIR>\x is D:\x: the install moved the directory to the root */
+    installed = Game_CdInstalledPath(src + 3);
+    if (installed != NULL)
+    {
+        while (*installed == '\\' || *installed == '/') installed++;
+        snprintf(rest, MAX_PATH, "%.3s%s", src, installed);
+        src = rest;
     }
 
 #ifdef _WIN32
@@ -1446,6 +1456,16 @@ void * CCALL CreateFileA_c(const char *lpFileName, uint32_t dwDesiredAccess, uin
             return INVALID_HANDLE32_VALUE;
         }
         return ret;
+    }
+
+    /* the copy of a directory of the disc (GAME_CD_INSTALLED_DIR) is still the
+     * disc as D: sees it: read-only */
+    if (is_d_drive_path(lpFileName) && Game_CdInstalledPath(lpFileName + 3) != NULL &&
+        ((dwDesiredAccess & GENERIC_WRITE) || dwCreationDistribution == CREATE_NEW ||
+         dwCreationDistribution == CREATE_ALWAYS || dwCreationDistribution == TRUNCATE_EXISTING))
+    {
+        Winapi_SetLastError(ERROR_ACCESS_DENIED);
+        return INVALID_HANDLE32_VALUE;
     }
 
     resolve_path(lpFileName, resolved_path);

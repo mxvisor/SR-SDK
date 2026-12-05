@@ -44,6 +44,7 @@ turns a guest address into a pointer and back with `GAME_GUEST32_TO_PTR` /
 | `GAME_NAME` | the game's name in the port's messages |
 | `GAME_ENV(name)` | the port's environment variables: `"XX_" name` |
 | `GAME_CD_MARKER` | a file or directory the game reads from the CD: a game directory holding it is also the disc (a distrib copy); without it, only a disc image is found |
+| `GAME_CD_INSTALLED_DIR` | with `GAME_CD_MARKER`: a directory of the disc (`"DATA"`) that the game's install moved to the game directory's root; a path of the disc under it is looked up there |
 | `GAME_CD_OPTIONAL` | the game works without its disc: "no CD" is printed only when the CD trace is on |
 | `GAME_DATA_MARKERS` | file names, one of which the game directory holds (`"A.DAT", "B.BAT"`); default: `GAME_MAIN_FILENAME` |
 | `GAME_FLIP_HOOK()` | optional: run before each frame is shown |

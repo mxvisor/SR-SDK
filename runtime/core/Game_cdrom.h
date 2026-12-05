@@ -91,6 +91,11 @@ int32_t Game_CdTrackSectors(int track);
 /* The directory of the copy of the disc (for D:\ redirection), or "" */
 const char *Game_CdDiscDir(void);
 
+/* A path of the copy of the disc, relative to its root: past GAME_CD_INSTALLED_DIR
+ * (Game_hooks.h), the directory the game's install moved to the game directory's
+ * root, when it starts with it; else NULL (and always NULL for an image). */
+const char *Game_CdInstalledPath(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

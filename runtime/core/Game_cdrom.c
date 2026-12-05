@@ -35,7 +35,9 @@
  *     (Game_hooks.h), one of those the game reads from the disc, tells it.
  *     The audio tracks are then files of their own, listed by a cue sheet in
  *     the directory AUDIO -- the disc's AUDIO\, when it has one; with no cue
- *     sheet there is no music.
+ *     sheet there is no music.  GAME_CD_INSTALLED_DIR (Game_hooks.h) names a
+ *     directory of the disc that the install moved to the game directory's
+ *     root.
  *
  * An image's data track is an ISO9660 volume.  Its sectors are raw in the
  * image (MODE2/2352: 24 bytes of sync, header and subheader, then the 2048
@@ -411,12 +413,17 @@ static int dos_name_of(const char *host_name, char *dos_name)
     return 0;
 }
 
-/* `path` under disc_dir, each component matched in any case. */
+/* `path` under disc_dir, each component matched in any case.  With
+ * GAME_CD_INSTALLED_DIR (Game_hooks.h) the game's install moved that directory
+ * of the disc to the game directory's root: a path under it is looked up
+ * without it. */
 static int folder_resolve(const char *path, char *out, size_t out_size)
 {
     char current[PATH_MAX];
     snprintf(current, sizeof(current), "%s", disc_dir);
     const char *p = path;
+    const char *installed = Game_CdInstalledPath(path);
+    if (installed != NULL) p = installed;
     while (*p != 0) {
         while (*p == '\\' || *p == '/') p++;
         if (*p == 0) break;
@@ -829,4 +836,19 @@ int32_t Game_CdTrackSectors(int track)
 const char *Game_CdDiscDir(void)
 {
     return disc_dir;
+}
+
+const char *Game_CdInstalledPath(const char *path)
+{
+#ifdef GAME_CD_INSTALLED_DIR
+    if (disc_dir[0] == 0) return NULL;
+    while (*path == '\\' || *path == '/') path++;
+    size_t length = strlen(GAME_CD_INSTALLED_DIR);
+    if (strncasecmp(path, GAME_CD_INSTALLED_DIR, length) != 0) return NULL;
+    if (path[length] != 0 && path[length] != '\\' && path[length] != '/') return NULL;
+    return path + length;
+#else
+    (void)path;
+    return NULL;
+#endif
 }
