@@ -469,6 +469,11 @@ static void warp_mouse(int x, int y)
     (void)x; (void)y;
     return;
 #endif
+    /* GetCursorPos answers the new place at once, as on Windows: the host may not move
+     * its pointer (Wayland, a pointer outside the window) or report it frames later, and a
+     * game that moves its cursor to a menu item and then reads it would take the old place */
+    mouse_x = x;
+    mouse_y = y;
     if (mouse_window != NULL)
     {
         /* from the display mode's pixels into the picture (mouse_to_mode) */
