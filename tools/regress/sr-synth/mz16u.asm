@@ -24,7 +24,8 @@
 ; A real-mode DOS program (an MZ, made by nasm -f bin) that goes to the unreal
 ; mode as such programs do: lgdt, PE on in CR0 (mov cr0), FS, GS and ES
 ; loaded with a flat selector, PE off; then 32-bit addresses (67) through FS
-; beyond the megabyte, and a string copy with ESI/EDI/ECX; smsw and lmsw.  SR.cfg:
+; beyond the megabyte, and a string copy with ESI/EDI/ECX; smsw and lmsw; a far
+; return (CS through the runtime).  SR.cfg:
 ; mz16u.cfg (real_mode_unreal).
 
 bits 16
@@ -81,8 +82,13 @@ r1: mov ax, (dat - img) / 16
     add edi, 16
     mov ecx, 16
     db 0xf3, 0x64, 0x67, 0x66, 0xa5     ; rep movsd fs:[esi], es:[edi] (67: ESI, EDI, ECX)
+    ; a far return: CS through the runtime (the base from the GDT while PE is on)
+    push cs
+    call farsub
     mov ax, 0x4c00
     int 0x21
+farsub:
+    retf
     align 16, db 0
 dat:
 gdtr:
