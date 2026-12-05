@@ -28,7 +28,9 @@
 ; pop of dwords, pushad/popad, pushfd/popfd, enter/leave with dwords;
 ; enter with nesting levels 1 to 3, with and without 66; lfs/lgs/les with a
 ; 32-bit register, mov r32/m, sreg and lea r32 with 66; jz and jmp with rel32
-; over more than 32K.
+; over more than 32K; the address-size prefix 67: a 32-bit address, loop and
+; jecxz with ECX, xlat with EBX, string instructions with ESI/EDI/ECX, and
+; with an FS prefix.
 
 bits 16
 org 0
@@ -89,6 +91,23 @@ r1: mov ax, (dat - img) / 16
     mov eax, ds                         ; 66 8C: zero-extended
     o32 mov [v1 - dat], ds              ; 66 8C: a word
     lea eax, [bx + si + 4]              ; 66 8D: the 16-bit offset zero-extended
+    xor ebx, ebx
+    mov ecx, 1
+    mov ax, [ebx + ecx * 2 + (v1 - dat)] ; 67: [ebx + ecx*2 + disp], not cut to 16 bits
+    mov dx, [ebp + 2]                   ; 67: SS with EBP
+    lea edx, [ebx + 0x12345]            ; 67 66 8D: a 32-bit offset
+    mov ecx, 3
+.l67:
+    a32 loop .l67                       ; 67 E2: ECX
+    jecxz .j67                          ; 67 E3
+    inc ax
+.j67:
+    a32 xlatb                           ; 67 D7: [EBX + AL]
+    mov esi, v1 - dat
+    mov edi, v2 - dat
+    mov ecx, 2
+    a32 rep movsb                       ; 67 F3 A4: ESI, EDI, ECX
+    db 0xf3, 0x64, 0x67, 0xa5           ; rep movsw fs:[esi], es:[edi]
     call sub9                           ; jumps with rel32
     add word [v2 - dat], 0x1234
     call sub1

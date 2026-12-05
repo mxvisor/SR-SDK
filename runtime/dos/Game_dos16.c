@@ -474,6 +474,8 @@ static void write_size(int *vga, uint32_t linear, uint32_t value, unsigned int s
 extern "C" void CCALL x86_string16(CPU, uint32_t kind)
 {
     const unsigned int op = kind & 0xfu, size = (kind >> 4) & 0xfu, rep = (kind >> 8) & 0xfu;
+    /* bit 16: the address-size prefix (67): ESI, EDI and ECX instead of SI, DI and CX */
+    const uint32_t amask = (kind & 0x10000u) ? 0xffffffffu : 0xffffu;
     uint32_t source_base;
     const int step = (cpu->_eflags & FLAG_DF) ? -(int)size : (int)size;
     const uint32_t mask = size == 1 ? 0xffu : (size == 2 ? 0xffffu : 0xffffffffu);
@@ -483,12 +485,14 @@ extern "C" void CCALL x86_string16(CPU, uint32_t kind)
     case 1: source_base = x86_es; break;
     case 2: source_base = x86_cs; break;
     case 3: source_base = x86_ss; break;
+    case 4: source_base = x86_fs; break;
+    case 5: source_base = x86_gs; break;
     default: source_base = x86_ds; break;
     }
 
     for (;;) {
-        uint16_t si = (uint16_t)cpu->_esi, di = (uint16_t)cpu->_edi;
-        if (rep != 0 && (cpu->_ecx & 0xffffu) == 0) break;
+        uint32_t si = cpu->_esi & amask, di = cpu->_edi & amask;
+        if (rep != 0 && (cpu->_ecx & amask) == 0) break;
 
         switch (op) {
         case 0: /* movs */
@@ -521,11 +525,11 @@ extern "C" void CCALL x86_string16(CPU, uint32_t kind)
             si += step;
             break;
         }
-        cpu->_esi = (cpu->_esi & 0xffff0000u) | si;
-        cpu->_edi = (cpu->_edi & 0xffff0000u) | di;
+        cpu->_esi = (cpu->_esi & ~amask) | (si & amask);
+        cpu->_edi = (cpu->_edi & ~amask) | (di & amask);
 
         if (rep == 0) break;
-        cpu->_ecx = (cpu->_ecx & 0xffff0000u) | ((cpu->_ecx - 1) & 0xffffu);
+        cpu->_ecx = (cpu->_ecx & ~amask) | ((cpu->_ecx - 1) & amask);
         if (op == 3 || op == 4) {
             if (rep == 1 && !(cpu->_eflags & FLAG_ZF)) break;
             if (rep == 2 && (cpu->_eflags & FLAG_ZF)) break;
