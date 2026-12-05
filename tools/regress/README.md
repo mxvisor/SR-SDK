@@ -87,6 +87,25 @@ what it needs (the user's images, and the tools to unpack them). Every SR build 
 stays in WORKDIR; SR's own messages are kept in `sr.out` and `sr.err` of each output.
 `SR_ONLY='<grep -E pattern over kind:dir>'` limits the inputs.
 
+## sr-synth.sh
+
+```sh
+tools/regress/sr-synth.sh WORKDIR [COMMIT...]          # default HEAD; @worktree
+SR_REPO=../SR tools/regress/sr-synth.sh /tmp/w master HEAD   # before and after a change
+```
+
+SR on three small executables built from `sr-synth/` (no game images needed): `pe_asm`
+(nasm and MinGW: fixups with an address in two operands, movzx/movsx with a 16-bit
+destination, writes to an absolute address from every kind of register, a jump table),
+`pe_c` (MinGW, compiled C) and `mz16` (nasm: a real-mode MZ with segment relocations).
+An input whose tools are missing is skipped. Each output is hashed and then built as a
+game's build does it (`llasm.py -O -m64 -inline-idiv -pic -ptrofs`, `opt -O3`, `llc`),
+with `sr-synth/llinc/<kind>/extern.llinc` in place of a game's. One line per commit and
+input, `COMMIT INPUT HASH LLVM` (LLVM: `ok` or the step that failed, its log beside the
+output in `WORKDIR/out-COMMIT/INPUT/`); with several commits, each input is compared with
+the first commit's (`same` or `CHANGED`, the diff in WORKDIR). The exit status is 1 on
+any failure or change, so after an intended change read the diff rather than the status.
+
 ## smoke.sh
 
 ```sh
