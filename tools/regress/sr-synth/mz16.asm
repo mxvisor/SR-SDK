@@ -22,7 +22,7 @@
 
 ; A real-mode DOS program (an MZ executable with 16-bit code and two segment
 ; relocations), made by nasm -f bin: movzx/movsx in 16-bit code, with and
-; without the operand size prefix.
+; without the operand size prefix; a segment register from a 32-bit register.
 
 bits 16
 org 0
@@ -61,6 +61,7 @@ r1: mov ax, (dat - img) / 16
     call sub1
 r2: mov ax, (dat - img) / 16
     mov es, ax
+    db 0x66, 0x8e, 0xc1                 ; mov es, ecx (the low word of ecx)
     mov ax, 0x4c00
     int 0x21
 sub1:
