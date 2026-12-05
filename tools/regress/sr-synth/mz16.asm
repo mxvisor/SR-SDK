@@ -24,7 +24,8 @@
 ; relocations), made by nasm -f bin: movzx/movsx in 16-bit code, with and
 ; without the operand size prefix; a segment register from a 32-bit register;
 ; calls, jumps and returns with the operand size prefix (dword return
-; addresses, far pointers m16:32, a target in a 32-bit register).
+; addresses, far pointers m16:32, a target in a 32-bit register); push and
+; pop of dwords, pushad/popad, pushfd/popfd.
 
 bits 16
 org 0
@@ -63,6 +64,22 @@ r1: mov ax, (dat - img) / 16
     dw v1 - dat
     db 0x66, 0x0f, 0xbf, 0xd8           ; movsx ebx, ax
     mov si, [v1 - dat]
+    push eax                            ; 66 50
+    push dword 0x12345678               ; 66 68
+    db 0x66, 0x6a, 0xfe                 ; push dword -2 (66 6A)
+    push dword [v1 - dat]               ; 66 FF /6
+    o32 push ds                         ; 66 1E
+    push esp                            ; 66 54
+    pop esp                             ; 66 5C
+    o32 pop ds                          ; 66 1F
+    pop dword [v2 - dat]                ; 66 8F /0
+    pop ecx                             ; 66 59
+    pop edx
+    pop esi
+    pushad                              ; 66 60
+    popad                               ; 66 61
+    pushfd                              ; 66 9C
+    popfd                               ; 66 9D
     add word [v2 - dat], 0x1234
     call sub1
     db 0x66, 0xe8                       ; call sub2 (o32: pushes a dword)
