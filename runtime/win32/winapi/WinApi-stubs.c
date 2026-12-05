@@ -646,6 +646,28 @@ uint32_t CCALL GetSystemDefaultLangID_c(uint32_t a0)
 }
 #endif
 
+#ifdef STUB_GetSystemInfo
+/* SYSTEM_INFO of a Pentium Pro / II with one processor */
+uint32_t CCALL GetSystemInfo_c(uint32_t a0)
+{
+    uint32_t *info = (uint32_t *)GAME_GUEST32_TO_PTR(a0);
+
+    if (a0 != 0)
+    {
+        memset(info, 0, 36);
+        info[1] = 0x1000;       /* dwPageSize */
+        info[2] = 0x10000;      /* lpMinimumApplicationAddress */
+        info[3] = 0x7ffeffff;   /* lpMaximumApplicationAddress */
+        info[4] = 1;            /* dwActiveProcessorMask */
+        info[5] = 1;            /* dwNumberOfProcessors */
+        info[6] = 586;          /* dwProcessorType: PROCESSOR_INTEL_PENTIUM */
+        info[7] = 0x10000;      /* dwAllocationGranularity */
+        info[8] = 6;            /* wProcessorLevel */
+    }
+    return 0;
+}
+#endif
+
 #ifdef STUB_GetSystemPaletteEntries
 uint32_t CCALL GetSystemPaletteEntries_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
 {
@@ -760,6 +782,21 @@ uint32_t CCALL ICSendMessage_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a
     (void)a0; (void)a1; (void)a2; (void)a3;
     GAME_STUBLOG("ICSendMessage");
     return 0;
+}
+#endif
+
+#ifdef STUB_InterlockedDecrement
+/* the guest's threads are threads of the host: atomic */
+uint32_t CCALL InterlockedDecrement_c(uint32_t a0)
+{
+    return __sync_sub_and_fetch((uint32_t *)GAME_GUEST32_TO_PTR(a0), 1);
+}
+#endif
+
+#ifdef STUB_InterlockedIncrement
+uint32_t CCALL InterlockedIncrement_c(uint32_t a0)
+{
+    return __sync_add_and_fetch((uint32_t *)GAME_GUEST32_TO_PTR(a0), 1);
 }
 #endif
 
@@ -972,18 +1009,6 @@ uint32_t CCALL ScreenToClient_c(uint32_t a0, uint32_t a1)
 {
     (void)a0; (void)a1;
     GAME_STUBLOG("ScreenToClient");
-    return 0;
-}
-#endif
-
-#ifdef STUB_SendMessageA
-uint32_t CCALL SendMessageA_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
-{
-    uint32_t result;
-
-    /* a control of a dialog (WinApi-dialog.c) */
-    if (Winapi_DialogMessage(a0, a1, a2, a3, &result)) return result;
-    GAME_STUBLOG("SendMessageA");
     return 0;
 }
 #endif

@@ -560,6 +560,11 @@ uint32_t CCALL WaitForMultipleObjectsEx_c(uint32_t a0, uint32_t a1, uint32_t a2,
     }
 }
 
+uint32_t CCALL WaitForMultipleObjects_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
+{
+    return WaitForMultipleObjectsEx_c(a0, a1, a2, a3, 0);
+}
+
 void *Winapi_CreateMutex(int initially_owned)
 {
     struct winapi_mutex *m;

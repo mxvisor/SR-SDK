@@ -164,6 +164,10 @@ static int paint_pending = 0;
 #define WM_ACTIVATEAPP 0x001C
 #define WM_PAINT 0x000F
 #define WM_COMMAND 0x0111
+#define WM_CREATE 0x0001
+#define INFINITE 0xffffffffu
+#define WAIT_TIMEOUT 0x102
+#define WAIT_FAILED 0xffffffffu
 #define PM_NOREMOVE 0
 #define PM_REMOVE 1
 #define WM_DESTROY 0x0002
@@ -309,6 +313,21 @@ typedef struct {
     PTR32(const char) lpszClassName;
 } wndclassa;
 
+typedef struct {
+    uint32_t cbSize;
+    uint32_t style;
+    PTR32(void) lpfnWndProc;
+    int32_t cbClsExtra;
+    int32_t cbWndExtra;
+    PTR32(void) hInstance;
+    PTR32(void) hIcon;
+    PTR32(void) hCursor;
+    PTR32(void) hbrBackground;
+    PTR32(const char) lpszMenuName;
+    PTR32(const char) lpszClassName;
+    PTR32(void) hIconSm;
+} wndclassexa;
+
 
 
 int sdl_versionnum = 0;
@@ -339,6 +358,12 @@ extern int winapi_get_dd_mode(int *width, int *height);
 
 static SDL_Event priority_event;
 static uint32_t window_thread_id;    /* the guest thread that created the pseudo window */
+
+/* a pointer of the host's into the guest's memory as the guest's, NULL as 0 */
+static uint32_t guest_ptr(const void *p)
+{
+    return (p == NULL) ? 0 : GAME_PTR_TO_GUEST32(p);
+}
 #if GAME_WINAPI_ACTIVATE_APP_ON_IDLE
 /* how many of the messages of GAME_WINAPI_ACTIVATE_APP_ON_IDLE are sent */
 static int activate_app_state = 0;
@@ -896,6 +921,7 @@ static int drop_event(SDL_Event *event)
 {
     return input_take(event, 1);
 }
+
 
 static int find_event(SDL_Event *event, int remove, int wait)
 {
@@ -1958,7 +1984,7 @@ uint32_t CCALL ClipCursor_c(const void */*lpRect*/)
 //    return ClipCursor((const RECT *)lpRect);
 }
 
-void * CCALL CreateWindowExA_c(uint32_t /*dwExStyle*/, const char */*lpClassName*/, const char */*lpWindowName*/, uint32_t /*dwStyle*/, int32_t /*x*/, int32_t /*y*/, int32_t /*nWidth*/, int32_t /*nHeight*/, void */*hWndParent*/, void *hMenu_arg, void */*hInstance*/, void */*lpParam*/)
+void * CCALL CreateWindowExA_c(uint32_t dwExStyle, const char *lpClassName, const char *lpWindowName, uint32_t dwStyle, int32_t x, int32_t y, int32_t nWidth, int32_t nHeight, void *hWndParent, void *hMenu_arg, void *hInstance, void *lpParam)
 {
 #ifdef DEBUG_USER32
     eprintf("CreateWindowExA: 0x%x, %s, %s, 0x%x, %i, %i, %i, %i\n", dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight);
@@ -1981,6 +2007,32 @@ void * CCALL CreateWindowExA_c(uint32_t /*dwExStyle*/, const char */*lpClassName
         if (menu != 0) SetMenu_c(1, menu);
     }
 
+    /* as on Windows: the window procedure gets WM_CREATE, with the window's
+     * CREATESTRUCTA, before CreateWindowExA returns (a game makes its threads there) */
+    if (lpfnWndProc != NULL)
+    {
+        uint32_t *cs = (uint32_t *)x86_malloc(12 * 4);
+
+        if (cs != NULL)
+        {
+            cs[0] = guest_ptr(lpParam);         /* lpCreateParams */
+            cs[1] = guest_ptr(hInstance);
+            cs[2] = guest_ptr(hMenu_arg);
+            cs[3] = guest_ptr(hWndParent);
+            cs[4] = (uint32_t)nHeight;          /* cy, cx, y, x */
+            cs[5] = (uint32_t)nWidth;
+            cs[6] = (uint32_t)y;
+            cs[7] = (uint32_t)x;
+            cs[8] = dwStyle;
+            cs[9] = guest_ptr(lpWindowName);
+            cs[10] = guest_ptr(lpClassName);
+            cs[11] = dwExStyle;
+            RunWndProc_asm(PSEUDO_HANDLE_MAIN_WINDOW, WM_CREATE, 0, GAME_PTR_TO_GUEST32(cs),
+                           (uint32_t (*)(void *, uint32_t, uint32_t, uint32_t))lpfnWndProc);
+            x86_free(cs);
+        }
+    }
+
     return PSEUDO_HANDLE_MAIN_WINDOW;
 }
 
@@ -1997,6 +2049,31 @@ uint32_t CCALL DefWindowProcA_c(void *hWnd, uint32_t Msg, uint32_t wParam, uint3
     if (Msg == WM_CLOSE) DestroyWindow_c(hWnd);
 
     return 0;
+}
+
+/* SendMessageA: to the window of the port from its own thread, its window
+ * procedure at once (a game sends itself a WM_COMMAND); a control of a dialog
+ * gets it from WinApi-dialog.c; the rest is not sent */
+#ifdef __cplusplus
+extern "C"
+#endif
+uint32_t CCALL SendMessageA_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
+{
+    uint32_t result;
+
+    if (Winapi_DialogMessage(a0, a1, a2, a3, &result)) return result;
+#ifdef GAME_WINAPI_SEND_MESSAGE
+    /* a message the game answers itself (Game_hooks.h): nonzero when it did */
+    if (GAME_WINAPI_SEND_MESSAGE(a0, a1, a2, a3, &result)) return result;
+#endif
+    if ((lpfnWndProc == NULL) || ((void *)GAME_GUEST32_TO_PTR(a0) != PSEUDO_HANDLE_MAIN_WINDOW) ||
+        ((window_thread_id != 0) && (GetCurrentThreadId_c() != window_thread_id)))
+    {
+        fprintf(stderr, "SendMessageA: 0x%x to 0x%x not sent\n", a1, a0);
+        return 0;
+    }
+    return RunWndProc_asm(PSEUDO_HANDLE_MAIN_WINDOW, a1, a2, a3,
+                          (uint32_t (*)(void *, uint32_t, uint32_t, uint32_t))lpfnWndProc);
 }
 
 uint32_t CCALL DestroyWindow_c(void *hWnd)
@@ -2757,6 +2834,73 @@ uint32_t CCALL PeekMessageA_c(void *lpMsg, void *hWnd, uint32_t wMsgFilterMin, u
     exit(1);
 }
 
+/* MsgWaitForMultipleObjects: a handle (all of them with bWaitAll), or a message
+ * for the thread's message loop (the game calls PeekMessageA only when the wait
+ * says a message is there); the kinds of dwWakeMask are not told apart */
+#ifdef __cplusplus
+extern "C"
+#endif
+uint32_t CCALL WaitForSingleObject_c(uint32_t a0, uint32_t a1);
+
+#ifdef __cplusplus
+extern "C"
+#endif
+uint32_t CCALL MsgWaitForMultipleObjects_c(uint32_t nCount, uint32_t pHandles, uint32_t bWaitAll, uint32_t dwMilliseconds, uint32_t dwWakeMask)
+{
+    const uint32_t *handles = (const uint32_t *)GAME_GUEST32_TO_PTR(pHandles);
+    uint32_t start, i;
+
+    (void)dwWakeMask;
+    if ((nCount > 64) || ((nCount != 0) && (pHandles == 0))) return WAIT_FAILED;
+
+    start = SDL_GetTicks();
+    for (;;)
+    {
+        if (bWaitAll && (nCount != 0))
+        {
+            /* the handles are taken one by one: an auto-reset event taken here
+             * stays taken if another one is not signaled yet (unlike Windows) */
+            for (i = 0; i < nCount; i++)
+            {
+                uint32_t r = WaitForSingleObject_c(handles[i], 0);
+                if (r == WAIT_FAILED) return WAIT_FAILED;
+                if (r != 0) break;
+            }
+            if (i == nCount) return 0;
+        }
+        else
+        {
+            for (i = 0; i < nCount; i++)
+            {
+                uint32_t r = WaitForSingleObject_c(handles[i], 0);
+                if (r == 0) return i;
+                if (r == WAIT_FAILED) return WAIT_FAILED;
+            }
+        }
+#if GAME_WINAPI_ACTIVATE_APP_ON_IDLE
+        /* the message a window of Windows gets when it is idle: PeekMessageA
+         * makes it (peek_idle), here only say that it is waiting */
+        if ((activate_app_state < 2) && (lpfnWndProc != NULL)) return nCount;
+#endif
+#if GAME_WINAPI_PAINT_WHEN_IDLE
+        if (lpfnWndProc != NULL) return nCount;
+#endif
+        {
+            msg posted;
+            if (posted_take(GetCurrentThreadId_c(), &posted, 0)) return nCount;
+        }
+        if (input_reader())
+        {
+            SDL_Event event;
+            int found = find_event(&event, 0, 0);
+            if (found == FIND_EVENT_WAKE) continue;
+            if (found) return nCount;
+        }
+        if ((dwMilliseconds != INFINITE) && (SDL_GetTicks() - start >= dwMilliseconds)) return WAIT_TIMEOUT;
+        SDL_Delay(1);
+    }
+}
+
 /* A modal dialog (WinApi-dialog.c) inside the window procedure: the events go
  * to it through find_event, which returns when it has closed or with an event
  * nobody took (that one is dropped: the game does not run meanwhile) */
@@ -2906,6 +3050,19 @@ uint32_t CCALL RegisterClassA_c(void *lpWndClass)
         class_menu_name = ((wndclassa *)lpWndClass)->lpszMenuName.get_value();
     }
 
+    return 1;
+}
+
+#ifdef __cplusplus
+extern "C"
+#endif
+uint32_t CCALL RegisterClassExA_c(uint32_t lpWndClass)
+{
+    wndclassexa *wc = (wndclassexa *)GAME_GUEST32_TO_PTR(lpWndClass);
+
+    if (lpWndClass == 0) return 0;
+    lpfnWndProc = wc->lpfnWndProc;
+    class_menu_name = wc->lpszMenuName.get_value();
     return 1;
 }
 
