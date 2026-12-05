@@ -220,6 +220,14 @@ def _analyze_fxch_st(c):
         c.used_reg_list["st_top"] = True
 
 
+def _analyze_fcmov_st(c):
+        # fcmovcc: ST(0) = ST(num) when the register is nonzero; the status word stays
+        c.info.write_float_reg[0] = c.current_float_stack_top
+        c.used_reg_list["st_top"] = True
+        c.used_float_reg_list[c.current_float_stack_top] = True
+        c.used_float_reg_list[(c.current_float_stack_top + c.paramvals[1].ivalue) & 7] = True
+
+
 def _analyze_fst_st(c):
         c.info.write_reg[0] = "st_sw_cond"
         c.info.write_float_reg[0] = (c.current_float_stack_top + c.paramvals[0].ivalue) & 7
@@ -774,6 +782,21 @@ def _emit_fxch_st(c):
         store_temporary_register_to_reg("0", "st_sw_cond", c.last_reg_write[0])
 
 
+def _emit_fcmov_st(c):
+        top = get_parameter_read_value(Param("reg", "st_top"))
+        condreg = get_parameter_read_value(c.paramvals[0])
+        index = c.paramvals[1].ivalue
+        src0 = get_float_reg_value(top, 0, c.current_float_stack_top)
+        src1 = get_float_reg_value(top, index, c.current_float_stack_top)
+        cond = get_new_temporary_register()
+        dst = get_new_temporary_register()
+
+        add_output_line(cond + " = icmp ne i32 " + condreg + ", 0")
+        add_output_line(dst + " = select i1 " + cond + ", double " + src1 + ", double " + src0)
+
+        store_temporary_register_to_float_reg(dst, top, 0, c.current_float_stack_top, c.last_float_reg_write[0])
+
+
 def _emit_fild_int32(c):
         top1 = get_parameter_read_value(Param("reg", "st_top"))
 
@@ -937,6 +960,7 @@ _ANALYZE_TABLE = [
     (_FLOAT_WRITE_TOP0, _analyze_float_write_top0),
     (("FTAN_VOID",), _analyze_ftan_void),
     (("FXCH_ST",), _analyze_fxch_st),
+    (("FCMOV_ST",), _analyze_fcmov_st),
     (("FST_ST", "FADD_TO_ST", "FSUB_TO_ST", "FMUL_TO_ST", "FDIV_TO_ST"), _analyze_fst_st),
     (("FADD_ST", "FSUB_ST", "FSUBR_ST", "FMUL_ST", "FDIV_ST", "FDIVR_ST"), _analyze_fadd_st),
     (("FCOM_FLOAT",), _analyze_fcom_float),
@@ -981,6 +1005,7 @@ _EMIT_TABLE = [
     (("FNSTSW_VOID",), _emit_fnstsw_void),
     (("FCHS_VOID",), _emit_fchs_void),
     (("FXCH_ST",), _emit_fxch_st),
+    (("FCMOV_ST",), _emit_fcmov_st),
     (("FILD_INT32", "FLD_FLOAT", "FLD_ST", "FLD1_VOID", "FLDLG2_VOID", "FLDLN2_VOID", "FLDZ_VOID"), _emit_fild_int32),
     (("FST_FLOAT", "FST_ST", "FSTP_FLOAT", "FSTP_ST"), _emit_fst_float),
     (_BINARY_FLOAT, _emit_binary_float),

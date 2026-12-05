@@ -26,7 +26,8 @@
 ; 16-bit destination, writes to an absolute address (no fixup) from every kind
 ; of general register, a jump table; every cmovcc (r32 and r16, register and
 ; memory sources), div and idiv by a byte in memory; seto/setno/setp/setnp;
-; cmpxchg and xadd with lock, to memory and to a register.
+; cmpxchg and xadd with lock, to memory and to a register; fcomi, fcomip,
+; fucomi, fucomip and every fcmovcc.
 
 bits 32
 extern _ExitProcess@4
@@ -106,6 +107,28 @@ l1: db 0x66, 0x0f, 0xb7, 0x0d       ; movzx cx, word [var1]
     jo l3
     xadd eax, eax
 l3: setz al
+    ; fcomi, fcomip, fucomi, fucomip (the flags of a compare of floats) and fcmovcc
+    fld dword [fv1]
+    fld dword [fv2]
+    fcomi st0, st1
+    jb l4
+    fucomi st0, st1
+    jp l4
+    fcmovb st0, st1
+    fcmove st0, st1
+    fcmovbe st0, st1
+    fcmovu st0, st1
+    fcmovnb st0, st1
+    fcmovne st0, st1
+    fcmovnbe st0, st1
+    fcmovnu st0, st1
+    fcomip st0, st1
+    seta cl
+    fldz
+    fucomip st0, st1
+    setbe ch
+    fstp dword [fv1]
+l4: setz al
 l2: push 0
     call [__imp__ExitProcess@4]
 sub1:
@@ -118,4 +141,6 @@ var1: dd 1, 2, 3, 4
 var2: dd var1, var2, 0
 var3: db 7
 tab:  dd var1, var2, var3
+fv1:  dd 1.5
+fv2:  dd -2.25
 jtab: dd l1, l2

@@ -28,7 +28,7 @@
 # can run anywhere; the inputs hold the instruction forms SR has got wrong
 # before (fixups, movzx/movsx with a 16-bit destination, writes to an absolute
 # address from each kind of register, jump tables, cmovcc, div by a memory byte,
-# setcc of OF and PF, cmpxchg and xadd).
+# setcc of OF and PF, cmpxchg and xadd, fcomi and fcmovcc).
 #
 #   sr-synth.sh WORKDIR [COMMIT...]     (default: HEAD of the SR checkout)
 #

@@ -24,7 +24,8 @@
 
 /* A Win32 PE (MinGW, no C library, kernel32 only) of ordinary compiled code:
  * a jump table, a table of function pointers, arrays of each width, strings,
- * cmovcc and a division of bytes (sel), lock xadd, lock cmpxchg and seto (atom). */
+ * cmovcc and a division of bytes (sel), lock xadd, lock cmpxchg and seto (atom),
+ * compares and selects of floats (fsel). */
 
 #include <windows.h>
 
@@ -83,11 +84,24 @@ __attribute__((noinline)) int atom(int x)
     return old + prev + sum;
 }
 
+/* compares and selects of floats (fucomip, fcomip and fcmovcc for the i686) */
+static float fv[8] = {1.5f, -2.0f, 3.25f, 0.0f, -0.5f, 8.0f, 2.0f, 1.0f};
+static double dv[4] = {0.25, -1.0, 4.5, 2.0};
+__attribute__((noinline)) int fsel(int x)
+{
+    float a = fv[x & 7], b = fv[(x >> 3) & 7];
+    double c = dv[x & 3], d = dv[(x >> 2) & 3];
+    float m = a > b ? a : b;
+    double n = c < d ? c : d;
+    fv[x & 7] = m + (float)n;
+    return (a == b) + (c >= d) * 2 + (int)(m * 4.0f) + (int)n;
+}
+
 void start(void)
 {
     int s = 0, i;
     DWORD w;
-    for (i = 0; i < 100; i++) s += calc(i, i * 7) + sel(i - 50, i * 3) + atom(i);
+    for (i = 0; i < 100; i++) s += calc(i, i * 7) + sel(i - 50, i * 3) + atom(i) + fsel(i);
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), names[s & 3], slen(names[s & 3]), &w, 0);
     ExitProcess(s);
 }
