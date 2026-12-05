@@ -25,7 +25,8 @@
 /* A Win32 PE (MinGW, no C library, kernel32 only) of ordinary compiled code:
  * a jump table, a table of function pointers, arrays of each width, strings,
  * cmovcc and a division of bytes (sel), lock xadd, lock cmpxchg and seto (atom),
- * compares and selects of floats (fsel). */
+ * compares and selects of floats (fsel), shifts of 64-bit values, bit scans
+ * and byte swaps (bits). */
 
 #include <windows.h>
 
@@ -97,11 +98,26 @@ __attribute__((noinline)) int fsel(int x)
     return (a == b) + (c >= d) * 2 + (int)(m * 4.0f) + (int)n;
 }
 
+/* shld and shrd (shifts of 64-bit values by a variable count), bsr and bsf
+ * (__builtin_clz and __builtin_ctz), bswap */
+static unsigned long long qv[4] = {0x123456789abcdefULL, 1, 0x8000000000000000ULL, 77};
+static unsigned int bset[4] = {0x5555aaaa, 0xf00f, 0, 0x80000001};
+__attribute__((noinline)) int bits(int x)
+{
+    unsigned long long a = qv[x & 3] << (x & 63);
+    unsigned long long b = qv[(x >> 2) & 3] >> ((x * 3) & 63);
+    unsigned int u = (unsigned int)x | 1;
+    int r = __builtin_clz(u) + __builtin_ctz(u) + (int)__builtin_bswap32(u);
+    if ((bset[(x >> 5) & 3] >> (x & 31)) & 1) r += 5;
+    qv[x & 3] = a ^ b;
+    return r + (int)(a >> 32) + (int)b;
+}
+
 void start(void)
 {
     int s = 0, i;
     DWORD w;
-    for (i = 0; i < 100; i++) s += calc(i, i * 7) + sel(i - 50, i * 3) + atom(i) + fsel(i);
+    for (i = 0; i < 100; i++) s += calc(i, i * 7) + sel(i - 50, i * 3) + atom(i) + fsel(i) + bits(i);
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), names[s & 3], slen(names[s & 3]), &w, 0);
     ExitProcess(s);
 }

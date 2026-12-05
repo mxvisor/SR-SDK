@@ -27,7 +27,10 @@
 ; of general register, a jump table; every cmovcc (r32 and r16, register and
 ; memory sources), div and idiv by a byte in memory; seto/setno/setp/setnp;
 ; cmpxchg and xadd with lock, to memory and to a register; fcomi, fcomip,
-; fucomi, fucomip and every fcmovcc.
+; fucomi, fucomip and every fcmovcc; the frame of MSVC's SEH (fs:0), bt, bts,
+; btr and btc to registers and to memory, bsf and bsr from memory, bswap, shld
+; and shrd to registers and to memory (count in cl or an immediate) and the
+; switch of MSVC (an index table of bytes, then a jump table).
 
 bits 32
 extern _ExitProcess@4
@@ -129,8 +132,49 @@ l3: setz al
     setbe ch
     fstp dword [fv1]
 l4: setz al
+    ; the frame of MSVC's SEH
+    push ebp
+    mov ebp, esp
+    push -1
+    push seh1
+    mov eax, [fs:0]
+    push eax
+    mov [fs:0], esp
+    sub esp, 16
+    bt eax, ecx
+    jc l5
+    bts ecx, edx
+    btr ecx, edx
+    btc ecx, edx
+    bts dword [var1], 3
+    btr dword [var1], 3
+    btc dword [var1], ecx
+    bt dword [var1], ecx
+    setc al
+l5: bsf eax, [var2]
+    bsr edx, [var2]
+    setz cl
+    bswap esi
+    shld eax, edx, 4
+    shrd eax, edx, cl
+    shld [var1], edx, 7
+    shrd [var1], ecx, cl
+    shld [var1], esi, cl
+    shrd [var1], edi, 9
+    test eax, eax
+    jz l6
+    ; the switch of MSVC: an index table of bytes, then a jump table
+    movzx eax, byte [btab+ecx]
+    jmp [jtab2+eax*4]
+l6: mov ecx, [ebp-16]
+    mov [fs:0], ecx
+    mov esp, ebp
+    pop ebp
 l2: push 0
     call [__imp__ExitProcess@4]
+seh1:
+    xor eax, eax
+    ret
 sub1:
     mov eax, [esp+4]
     add eax, [var1+eax*4]
@@ -144,3 +188,5 @@ tab:  dd var1, var2, var3
 fv1:  dd 1.5
 fv2:  dd -2.25
 jtab: dd l1, l2
+btab: db 0, 1, 1, 0
+jtab2: dd l6, l2

@@ -100,10 +100,11 @@ SR on six small executables built from `sr-synth/` (no game images needed): `pe_
 (nasm and MinGW: fixups with an address in two operands, movzx/movsx with a 16-bit
 destination, writes to an absolute address from every kind of register, a jump table,
 every cmovcc, div and idiv by a memory byte, seto/setno/setp/setnp, cmpxchg and xadd,
-fcomi/fucomi and every fcmovcc),
+fcomi/fucomi and every fcmovcc, the frame of MSVC's SEH, bt/bts/btr/btc, bsf/bsr from
+memory, bswap, shld/shrd to registers and memory, the byte-indexed switch of MSVC),
 `pe_c` (MinGW, compiled C for the i686: cmovcc, a division of bytes, the atomics: lock
 xadd and lock cmpxchg, an overflow check, compares and selects of floats: fcomi, fucomip,
-fcmovcc), `mz16` (nasm: a real-mode MZ with segment relocations, the
+fcmovcc, shifts of 64-bit values: shld/shrd by cl, bsr/bsf, bswap), `mz16` (nasm: a real-mode MZ with segment relocations, the
 operand-size and address-size prefixes, near jumps over 32K), `mz16u` (nasm: a
 real-mode MZ that goes to the unreal mode), `le32` (nasm: an LE of DOS/4G, its header
 by hand: fixups of 32-bit offsets, a jump table in the data object) and `ne16` (nasm: an
