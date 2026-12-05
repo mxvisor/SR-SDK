@@ -87,7 +87,8 @@ extern "C" const uint32_t real16_targets[];
 
 extern "C" {
 /* the bases of the segment registers; of an NE, the selectors in them too
- * (SR's frontends/ne: a load of a segment register is x86_segment16) */
+ * (SR's frontends/ne: a load of a segment register is x86_segment16), and
+ * with real_mode_unreal the values x86_segment_unreal16 loaded */
 uint32_t x86_cs, x86_ds, x86_es, x86_ss, x86_fs, x86_gs;
 uint32_t x86_cs_sel, x86_ds_sel, x86_es_sel, x86_ss_sel, x86_fs_sel, x86_gs_sel;
 }
@@ -299,6 +300,10 @@ extern "C" {
 uint32_t x86_cr0 = 0x10u;
 }
 static uint32_t gdt_base, gdt_limit;
+/* the segment registers x86_segment_unreal16 loaded (a bit each), the value
+ * (in x86_*_sel) and the base of the load */
+static uint32_t * const unreal_selectors[6] = { &x86_es_sel, &x86_cs_sel, &x86_ss_sel, &x86_ds_sel, &x86_fs_sel, &x86_gs_sel };
+static uint32_t unreal_loaded_base[6], unreal_loaded;
 
 /* lgdt: the limit and the base at linear; a 24-bit base, or with o32 (66) a
  * 32-bit one */
@@ -333,6 +338,24 @@ extern "C" void CCALL x86_segment_unreal16(CPU, uint32_t segment, uint32_t value
         base = descriptor[2] | ((uint32_t)descriptor[3] << 8) | ((uint32_t)descriptor[4] << 16) | ((uint32_t)descriptor[7] << 24);
     }
     *bases[segment] = base;
+    *unreal_selectors[segment] = value;
+    unreal_loaded_base[segment] = base;
+    unreal_loaded |= 1u << segment;
+}
+
+/* the value of a segment register (0 ES ... 5 GS) with real_mode_unreal: what
+ * the program loaded last (a selector stays in the register when PE goes
+ * off), while its base is the one of that load; segment << 4 from anything
+ * else (the runtime sets ES of a DOS function, CS of an interrupt), so the
+ * base >> 4 */
+extern "C" uint32_t CCALL x86_segment_value16(CPU, uint32_t segment)
+{
+    static uint32_t * const bases[6] = { &x86_es, &x86_cs, &x86_ss, &x86_ds, &x86_fs, &x86_gs };
+
+    (void)cpu;
+    segment = segment < 6 ? segment : 3;
+    if ((unreal_loaded & (1u << segment)) && *bases[segment] == unreal_loaded_base[segment]) return *unreal_selectors[segment];
+    return (*bases[segment] >> 4) & 0xffffu;
 }
 
 static uint16_t pop16(_cpu *cpu)
