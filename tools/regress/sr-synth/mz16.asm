@@ -25,7 +25,7 @@
 ; without the operand size prefix; a segment register from a 32-bit register;
 ; calls, jumps and returns with the operand size prefix (dword return
 ; addresses, far pointers m16:32, a target in a 32-bit register); push and
-; pop of dwords, pushad/popad, pushfd/popfd.
+; pop of dwords, pushad/popad, pushfd/popfd, enter/leave with dwords.
 
 bits 16
 org 0
@@ -105,6 +105,8 @@ r5: dw 0
     dd sub3 - ($ + 4)
     db 0x66, 0xe8                       ; call sub4 (o32), on with jmp edx to sub2
     dd sub4 - ($ + 4)
+    db 0x66, 0xe8                       ; call sub5 (o32): enter/leave with 66
+    dd sub5 - ($ + 4)
 r2: mov ax, (dat - img) / 16
     mov es, ax
     db 0x66, 0x8e, 0xc1                 ; mov es, ecx (the low word of ecx)
@@ -130,6 +132,11 @@ sub3:
 sub4:
     mov edx, sub2 - img
     db 0x66, 0xff, 0xe2                 ; jmp edx
+sub5:
+    o32 enter 8, 0                      ; 66 C8: push ebp, ebp = sp
+    mov ax, [bp - 2]
+    o32 leave                           ; 66 C9: sp = bp, pop ebp
+    db 0x66, 0xc3                       ; ret (o32)
     align 16, db 0
 dat:
 v1: dw 0x1111
