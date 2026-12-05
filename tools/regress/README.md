@@ -96,12 +96,15 @@ tools/regress/sr-synth.sh WORKDIR [COMMIT...]          # default HEAD; @worktree
 SR_REPO=../SR tools/regress/sr-synth.sh /tmp/w master HEAD   # before and after a change
 ```
 
-SR on four small executables built from `sr-synth/` (no game images needed): `pe_asm`
+SR on six small executables built from `sr-synth/` (no game images needed): `pe_asm`
 (nasm and MinGW: fixups with an address in two operands, movzx/movsx with a 16-bit
 destination, writes to an absolute address from every kind of register, a jump table),
 `pe_c` (MinGW, compiled C), `mz16` (nasm: a real-mode MZ with segment relocations, the
-operand-size and address-size prefixes, near jumps over 32K) and `mz16u` (nasm: a
-real-mode MZ that goes to the unreal mode). An input's `sr-synth/NAME.cfg`, when there is
+operand-size and address-size prefixes, near jumps over 32K), `mz16u` (nasm: a
+real-mode MZ that goes to the unreal mode), `le32` (nasm: an LE of DOS/4G, its header
+by hand: fixups of 32-bit offsets, a jump table in the data object) and `ne16` (nasm: an
+NE of Borland's RTM, its header by hand: relocations of selectors, a chain of places,
+an absolute import and a far call to an import of KERNEL). An input's `sr-synth/NAME.cfg`, when there is
 one, is its `SR.cfg` (`mz16u.cfg`: `real_mode_unreal = yes`).
 An input whose tools are missing is skipped. Each output is hashed and then built as a
 game's build does it (`llasm.py -O -m64 -inline-idiv -pic -ptrofs`, `opt -O3`, `llc`),

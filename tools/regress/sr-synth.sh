@@ -48,6 +48,8 @@
 #   mz16     nasm: sr-synth/mz16.asm
 #   mz16u    nasm: sr-synth/mz16u.asm, a real-mode program that goes to the
 #            unreal mode, with sr-synth/mz16u.cfg (real_mode_unreal)
+#   le32     nasm: sr-synth/le32.asm, an LE of DOS/4G (the header by hand)
+#   ne16     nasm: sr-synth/ne16.asm, an NE of Borland's RTM (the header by hand)
 # An input's sr-synth/NAME.cfg, when there is one, is SR's SR.cfg for it.
 #
 # Output: one line per commit and input:
@@ -76,7 +78,7 @@ WORK="$(cd "$WORK" && pwd)"
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # --- the inputs -------------------------------------------------------------
-# each: $WORK/in/NAME.exe, NAME.kind (win32 or real16) and, for a PE,
+# each: $WORK/in/NAME.exe, NAME.kind (win32, le32 or real16) and, for a PE,
 # NAME.sci (the entry point: SR starts a PE only from code_entry_points.sci)
 
 pe_entry() {    # PE -> loc_<ImageBase + AddressOfEntryPoint>
@@ -121,8 +123,13 @@ if have nasm; then
     add_input mz16 real16
     nasm -f bin -o "$IN/mz16u.exe" "$SRC/mz16u.asm"
     add_input mz16u real16
+    nasm -f bin -o "$IN/le32.exe" "$SRC/le32.asm"
+    add_input le32 le32
+    # an NE goes through the real-mode translator, with the selectors of its LDT
+    nasm -f bin -o "$IN/ne16.exe" "$SRC/ne16.asm"
+    add_input ne16 real16
 else
-    echo "mz16, mz16u: skipped (needs nasm)" >&2
+    echo "mz16, mz16u, le32, ne16: skipped (needs nasm)" >&2
 fi
 [ -n "$INPUTS" ] || { echo "$0: no input could be built" >&2; exit 2; }
 
@@ -155,7 +162,7 @@ build_sr() {    # TREE -> $TREE/SR/SR.exe
 llvm_check() {  # DIR NAME KIND -> prints ok or the step that failed
     case "$3" in
         win32)  rt="$SDK/runtime/core/llasm $SDK/runtime/win32/llasm $SDK/runtime/win32/winapi/llasm" ;;
-        real16) rt="$SDK/runtime/core/llasm $SDK/runtime/dos/llasm" ;;
+        le32|real16) rt="$SDK/runtime/core/llasm $SDK/runtime/dos/llasm" ;;
     esac
     inc=""
     for dir in $rt; do [ ! -d "$dir" ] || inc="$inc -I $dir"; done
