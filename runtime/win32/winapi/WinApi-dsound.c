@@ -2392,35 +2392,23 @@ uint32_t CCALL IDirectSoundBuffer_Unlock_c(struct IDirectSoundBuffer_c *lpThis, 
         return DSERR_INVALIDPARAM;
     }
 
-    if (pvAudioPtr1 == &(lpThis->data[lpThis->write_offset]))
+    /* the end of what was written, the end of the data the mixer plays: a
+     * program may lock at offsets of its own, not at the end of what it wrote
+     * last (with a gap, or from a position of its own), so a region that ends
+     * past that end moves it there; one inside the data not played yet (the
+     * program writes it anew) leaves it */
+    if ((pvAudioPtr1 != NULL) && (dwAudioBytes1 != 0) &&
+        ((uint8_t *)pvAudioPtr1 >= lpThis->data) && ((uint8_t *)pvAudioPtr1 < lpThis->data + lpThis->size))
     {
-        lpThis->write_offset += dwAudioBytes1;
-        if (lpThis->write_offset >= lpThis->size)
-        {
-            lpThis->write_offset -= lpThis->size;
-        }
-    }
-#ifdef DEBUG_DSOUND
-    else if (pvAudioPtr1 != NULL)
-    {
-        eprintf("wrong offset 1: %i - ", lpThis->write_offset);
-    }
-#endif
+        uint32_t size = lpThis->size;
+        uint32_t start = (uint32_t)((uint8_t *)pvAudioPtr1 - lpThis->data);
+        uint32_t bytes = dwAudioBytes1 + ((pvAudioPtr2 != NULL) ? dwAudioBytes2 : 0);
+        uint32_t pending = (lpThis->write_offset + size - lpThis->read_offset) % size;
+        uint32_t end = (start + size - lpThis->read_offset) % size + bytes;
 
-    if (pvAudioPtr2 == &(lpThis->data[lpThis->write_offset]))
-    {
-        lpThis->write_offset += dwAudioBytes2;
-        if (lpThis->write_offset >= lpThis->size)
-        {
-            lpThis->write_offset -= lpThis->size;
-        }
+        if (bytes > size) bytes = size;
+        if (end > pending) lpThis->write_offset = (start + bytes) % size;
     }
-#ifdef DEBUG_DSOUND
-    else if (pvAudioPtr2 != NULL)
-    {
-        eprintf("wrong offset 2: %i - ", lpThis->write_offset);
-    }
-#endif
 
 #ifdef DEBUG_DSOUND
     eprintf("OK\n");
