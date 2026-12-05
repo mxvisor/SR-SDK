@@ -27,7 +27,7 @@
 # game's build does it. Unlike sr-regression.sh it needs no game images, so it
 # can run anywhere; the inputs hold the instruction forms SR has got wrong
 # before (fixups, movzx/movsx with a 16-bit destination, writes to an absolute
-# address from each kind of register, jump tables).
+# address from each kind of register, jump tables, cmovcc, div by a memory byte).
 #
 #   sr-synth.sh WORKDIR [COMMIT...]     (default: HEAD of the SR checkout)
 #
@@ -111,8 +111,8 @@ else
     echo "pe_asm: skipped (needs nasm and $MINGW)" >&2
 fi
 if have $MINGW; then
-    # -O1 -march=i386: no cmov and no div by a memory byte, which SR does not take
-    $MINGW -O1 -march=i386 -fno-pic -fno-builtin -nostdlib -e _start -Wl,--dynamicbase \
+    # -O2 -march=i686: cmovcc, as a Win32 game's compiler makes code
+    $MINGW -O2 -march=i686 -fno-pic -fno-builtin -nostdlib -e _start -Wl,--dynamicbase \
         -o "$IN/pe_c.exe" "$SRC/pe_c.c" -lkernel32
     add_input pe_c win32
 else

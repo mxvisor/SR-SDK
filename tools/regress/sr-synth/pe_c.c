@@ -23,7 +23,8 @@
  */
 
 /* A Win32 PE (MinGW, no C library, kernel32 only) of ordinary compiled code:
- * a jump table, a table of function pointers, arrays of each width, strings. */
+ * a jump table, a table of function pointers, arrays of each width, strings,
+ * cmovcc and a division of bytes (sel). */
 
 #include <windows.h>
 
@@ -57,11 +58,25 @@ __attribute__((noinline)) int calc(int x, int y)
     return r;
 }
 
+/* compiled for the i686 (-O2 -march=i686): cmovcc for the min, max, abs and
+ * selects; a division of unsigned chars (div by a byte, in a register or in
+ * memory) */
+__attribute__((noinline)) int sel(int x, int y)
+{
+    int a = x < y ? x : y;
+    int b = (unsigned)x > (unsigned)y ? x : y;
+    int c = x < 0 ? -x : x;
+    short d = (short)x == stab[y & 31] ? (short)y : stab[x & 31];
+    unsigned char q = (unsigned char)x / (unsigned char)(btab[y & 31] | 1);
+    unsigned char m = (unsigned char)y % (unsigned char)(btab[x & 31] | 1);
+    return a + b + c + d + q + m + (tab[x & 63] > tab[y & 63] ? tab[x & 63] : 7);
+}
+
 void start(void)
 {
     int s = 0, i;
     DWORD w;
-    for (i = 0; i < 100; i++) s += calc(i, i * 7);
+    for (i = 0; i < 100; i++) s += calc(i, i * 7) + sel(i - 50, i * 3);
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), names[s & 3], slen(names[s & 3]), &w, 0);
     ExitProcess(s);
 }

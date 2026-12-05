@@ -24,7 +24,8 @@
 ; fixups or operands SR has had trouble with: an address that is in two
 ; operands, an address in a displacement and an immediate, movzx/movsx with a
 ; 16-bit destination, writes to an absolute address (no fixup) from every kind
-; of general register, a jump table.
+; of general register, a jump table; every cmovcc (r32 and r16, register and
+; memory sources), div and idiv by a byte in memory.
 
 bits 32
 extern _ExitProcess@4
@@ -60,6 +61,32 @@ l1: db 0x66, 0x0f, 0xb7, 0x0d       ; movzx cx, word [var1]
     mov [dword 0x1234], di
     mov [dword 0x1234], eax
     mov [dword 0x1234], edi
+    ; cmovcc: each condition after a flag-setting instruction; r32 and r16
+    ; destinations, register and memory sources (a fixup in the memory one)
+    cmp eax, ebx
+    cmovo ecx, edx
+    cmovno ecx, [var1]
+    cmovb ecx, edx
+    cmovae ecx, [var1+4]
+    cmovz si, di
+    cmovnz si, [var1]
+    cmovbe ecx, edx
+    cmova ecx, [var2+eax*4]
+    sub eax, 5
+    cmovs edx, eax
+    cmovns edx, [var1]
+    cmovp ebp, ecx
+    cmovnp ebp, [var1]
+    cmovl edi, esi
+    cmovge di, word [var1+2]
+    cmovle eax, ecx
+    cmovg eax, [var1+8]
+    ; div and idiv by a byte in memory: AX / [m8] -> AL, remainder AH
+    mov ax, 1000
+    div byte [var3]
+    movsx ax, al
+    idiv byte [var3]
+    div byte [ecx+var1]
 l2: push 0
     call [__imp__ExitProcess@4]
 sub1:
@@ -70,6 +97,6 @@ sub1:
 section .data
 var1: dd 1, 2, 3, 4
 var2: dd var1, var2, 0
-var3: db 0
+var3: db 7
 tab:  dd var1, var2, var3
 jtab: dd l1, l2
