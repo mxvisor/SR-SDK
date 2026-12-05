@@ -75,6 +75,9 @@ extern "C" unsigned int CCALL Winapi_GetTicks(void);
 #define E_NOINTERFACE_ 0x80004002u
 
 enum { DEV_KEYBOARD = 1, DEV_MOUSE = 2, DEV_OTHER = 3, DEV_JOYSTICK = 4 };
+/* dwDevType: DIDEVTYPE_MOUSE with DIDEVTYPEMOUSE_TRADITIONAL, DIDEVTYPE_KEYBOARD with DIDEVTYPEKEYBOARD_PCENH */
+#define SYS_MOUSE_DEVTYPE    0x0202u
+#define SYS_KEYBOARD_DEVTYPE 0x0403u
 
 struct joy_device;
 typedef struct { uint32_t lpVtbl; uint32_t ref; uint32_t version; } di_object;
@@ -972,20 +975,58 @@ uint32_t CCALL IDirectInput_CreateDevice_c(uint32_t a0, uint32_t a1, uint32_t a2
     return DI_OK;
 }
 
-/* (this, dwDevType, lpCallback, pvRef, dwFlags): the joysticks only, for 0
- * (all) and DIDEVTYPE_JOYSTICK; each pad has force feedback (DIEDFL_FORCEFEEDBACK) */
+/* the system mouse (GUID_SysMouse) and keyboard (GUID_SysKeyboard): a mouse of
+ * the traditional kind, an enhanced keyboard */
+static void sys_fill_instance(int kind, uint8_t *out, uint32_t size)
+{
+    static const uint8_t sys[16] = { 0x60,0x2b,0x1d,0x6f, 0xa0,0xd5, 0xcf,0x11, 0xbf,0xc7,0x44,0x45,0x53,0x54,0x00,0x00 };
+    const char *name = (kind == DEV_MOUSE) ? "Mouse" : "Keyboard";
+
+    memset(out, 0, size);
+    *(uint32_t *)out = size;
+    memcpy(out + 4, sys, 16);
+    out[4] = (kind == DEV_MOUSE) ? 0x60 : 0x61;
+    memcpy(out + 20, out + 4, 16);
+    *(uint32_t *)(out + 36) = (kind == DEV_MOUSE) ? SYS_MOUSE_DEVTYPE : SYS_KEYBOARD_DEVTYPE;
+    snprintf((char *)out + 40, 260, "%s", name);
+    snprintf((char *)out + 300, 260, "%s", name);
+    if (size >= 580)
+    {
+        *(uint16_t *)(out + 576) = 1;                           /* wUsagePage: generic desktop */
+        *(uint16_t *)(out + 578) = (kind == DEV_MOUSE) ? 2 : 6; /* wUsage: mouse, keyboard */
+    }
+}
+
+/* (this, dwDevType, lpCallback, pvRef, dwFlags): as Windows lists them, the
+ * mouse, the keyboard, then the joysticks, for 0 (all) or the one type
+ * (DIDEVTYPE_MOUSE 2, _KEYBOARD 3, _JOYSTICK 4); each pad has force feedback
+ * (DIEDFL_FORCEFEEDBACK lists the pads only) */
 uint32_t CCALL IDirectInput_EnumDevices_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4)
 {
     uint32_t size = (((di_object *)GUEST_MEM(a0))->version >= 0x500) ? 580 : 560;
+    uint32_t type = a1 & 0xFFu;
     uint8_t *instance;
     int index, count = Game_PadCount();
+    static const int sys_kinds[2] = { DEV_MOUSE, DEV_KEYBOARD };
 
     if (joy_debug()) fprintf(stderr, "[dinput EnumDevices type=%x flags=%x: %d pads]\n", a1, a4, count);
     if (a2 == 0) return DIERR_INVALIDPARAM;
-    if ((a1 & 0xFFu) != 0 && (a1 & 0xFFu) != 4) return DI_OK;
+    if (type != 0 && (type < 2 || type > 4)) return DI_OK;
     instance = (uint8_t *)x86_malloc(size);
     if (instance == NULL) return DIERR_OUTOFMEMORY;
-    for (index = 0; index < count && index < GAME_PAD_MAX; index++)
+    if ((a4 & 0x100u) == 0)     /* DIEDFL_FORCEFEEDBACK */
+    {
+        for (index = 0; index < 2; index++)
+        {
+            uint32_t args[2];
+            if (type != 0 && type != (uint32_t)(2 + index)) continue;
+            sys_fill_instance(sys_kinds[index], instance, size);
+            args[0] = GUEST_ADDR(instance);
+            args[1] = a3;
+            if (Winapi_CallGuest(a2, 2, args) == 0) { x86_free(instance); return DI_OK; }   /* DIENUM_STOP */
+        }
+    }
+    for (index = 0; (type == 0 || type == 4) && index < count && index < GAME_PAD_MAX; index++)
     {
         uint32_t args[2];
         joy_fill_instance(index, instance, size);
@@ -1054,10 +1095,18 @@ uint32_t CCALL IDirectInputDevice_GetCapabilities_c(uint32_t a0, uint32_t a1)
     di_device *d = (di_device *)GUEST_MEM(a0);
     uint32_t *caps = (uint32_t *)GUEST_MEM(a1), size;
 
-    if (d->kind != DEV_JOYSTICK) return DIERR_UNSUPPORTED;
+    if (d->kind != DEV_JOYSTICK && d->kind != DEV_MOUSE && d->kind != DEV_KEYBOARD) return DIERR_UNSUPPORTED;
     if (caps == NULL || caps[0] < 24) return DIERR_INVALIDPARAM;
     size = (caps[0] >= 44) ? 44 : 24;
     memset(caps + 1, 0, size - 4);
+    if (d->kind != DEV_JOYSTICK)
+    {
+        caps[1] = 1;    /* DIDC_ATTACHED */
+        caps[2] = (d->kind == DEV_MOUSE) ? SYS_MOUSE_DEVTYPE : SYS_KEYBOARD_DEVTYPE;
+        caps[3] = (d->kind == DEV_MOUSE) ? 3 : 0;       /* axes: x, y, wheel */
+        caps[4] = (d->kind == DEV_MOUSE) ? 4 : 128;     /* buttons, keys */
+        return DI_OK;
+    }
     caps[1] = 0x100u | ((joy_slot(d->joy->index) >= 0) ? 1u : 0u);  /* DIDC_FORCEFEEDBACK, DIDC_ATTACHED */
     caps[2] = JOY_DEVTYPE;
     caps[3] = JOY_AXES;
@@ -1357,8 +1406,8 @@ uint32_t CCALL IDirectInputDevice_GetDeviceInfo_c(uint32_t a0, uint32_t a1)
         return DI_OK;
     }
     if (size > 560) size = 560;
-    if (d->kind == DEV_KEYBOARD) { guid = sys_keyboard; name = "Keyboard"; devtype = 3; }
-    else if (d->kind == DEV_MOUSE) { guid = sys_mouse; name = "Mouse"; devtype = 2; }
+    if (d->kind == DEV_KEYBOARD) { guid = sys_keyboard; name = "Keyboard"; devtype = SYS_KEYBOARD_DEVTYPE; }
+    else if (d->kind == DEV_MOUSE) { guid = sys_mouse; name = "Mouse"; devtype = SYS_MOUSE_DEVTYPE; }
     else { guid = sys_mouse; name = "Device"; devtype = 0; }
 
     memset(out, 0, size);
