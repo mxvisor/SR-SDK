@@ -25,7 +25,8 @@
 ; operands, an address in a displacement and an immediate, movzx/movsx with a
 ; 16-bit destination, writes to an absolute address (no fixup) from every kind
 ; of general register, a jump table; every cmovcc (r32 and r16, register and
-; memory sources), div and idiv by a byte in memory.
+; memory sources), div and idiv by a byte in memory; seto/setno/setp/setnp;
+; cmpxchg and xadd with lock, to memory and to a register.
 
 bits 32
 extern _ExitProcess@4
@@ -87,6 +88,24 @@ l1: db 0x66, 0x0f, 0xb7, 0x0d       ; movzx cx, word [var1]
     movsx ax, al
     idiv byte [var3]
     div byte [ecx+var1]
+    ; seto, setno, setp, setnp (register and memory)
+    add eax, ebx
+    seto cl
+    setno byte [var3]
+    setp ch
+    setnp byte [var3]
+    ; cmpxchg and xadd (lock, memory and register), the flags read after them
+    mov eax, 1
+    lock cmpxchg [var1+4], ecx
+    jnz l3
+    cmpxchg edx, ebx
+    jb l3
+    lock xadd [var1+8], edx
+    js l3
+    xadd esi, edi
+    jo l3
+    xadd eax, eax
+l3: setz al
 l2: push 0
     call [__imp__ExitProcess@4]
 sub1:

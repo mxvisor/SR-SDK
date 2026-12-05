@@ -24,7 +24,7 @@
 
 /* A Win32 PE (MinGW, no C library, kernel32 only) of ordinary compiled code:
  * a jump table, a table of function pointers, arrays of each width, strings,
- * cmovcc and a division of bytes (sel). */
+ * cmovcc and a division of bytes (sel), lock xadd, lock cmpxchg and seto (atom). */
 
 #include <windows.h>
 
@@ -72,11 +72,22 @@ __attribute__((noinline)) int sel(int x, int y)
     return a + b + c + d + q + m + (tab[x & 63] > tab[y & 63] ? tab[x & 63] : 7);
 }
 
+/* lock xadd and lock cmpxchg (the atomic builtins), seto (an overflow check) */
+static volatile int counter;
+__attribute__((noinline)) int atom(int x)
+{
+    int old = __sync_fetch_and_add(&counter, x);
+    int prev = __sync_val_compare_and_swap(&counter, old + x, x * 2);
+    int sum;
+    if (__builtin_add_overflow(x, prev, &sum)) sum = 0;
+    return old + prev + sum;
+}
+
 void start(void)
 {
     int s = 0, i;
     DWORD w;
-    for (i = 0; i < 100; i++) s += calc(i, i * 7) + sel(i - 50, i * 3);
+    for (i = 0; i < 100; i++) s += calc(i, i * 7) + sel(i - 50, i * 3) + atom(i);
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), names[s & 3], slen(names[s & 3]), &w, 0);
     ExitProcess(s);
 }
