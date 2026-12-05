@@ -30,7 +30,8 @@
 ; 32-bit register, mov r32/m, sreg and lea r32 with 66; jz and jmp with rel32
 ; over more than 32K; the address-size prefix 67: a 32-bit address, loop and
 ; jecxz with ECX, xlat with EBX, string instructions with ESI/EDI/ECX, and
-; with an FS prefix.
+; with an FS prefix; call, jz and jmp with rel16 more than 32K on (negative as
+; signed words, IP wraps in the 64K of CS).
 
 bits 16
 org 0
@@ -183,8 +184,14 @@ sub8:
     o32 enter 8, 2                      ; level 2 with 66: dwords
     o32 leave
     db 0x66, 0xc3                       ; ret (o32)
+big_tgt2:
+    ret
 sub9:
+    db 0xe8                             ; call big_sub (rel16 more than 32K on)
+    dw (big_sub - ($ + 2)) & 0xffff
     cmp ax, bx
+    db 0x0f, 0x84                       ; jz big_tgt (rel16 more than 32K on)
+    dw (big_tgt - ($ + 2)) & 0xffff
     db 0x66, 0x0f, 0x84                 ; jz big_tgt (rel32, more than 32K on)
     dd big_tgt - ($ + 4)
     db 0x66, 0xe9                       ; jmp big_tgt (rel32)
@@ -192,6 +199,10 @@ sub9:
     times 0x8100 db 0                   ; not code
 big_tgt:
     ret
+big_sub:
+    inc cx
+    db 0xe9                             ; jmp big_tgt2 (rel16 more than 32K back, positive)
+    dw (big_tgt2 - ($ + 2)) & 0xffff
     align 16, db 0
 dat:
 v1: dw 0x1111
