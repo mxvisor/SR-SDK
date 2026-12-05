@@ -1,7 +1,7 @@
 [submodule "SR"]
 	path = SR
 	url = https://github.com/mxvisor/SR.git
-	branch = master
+	branch = udis86-decoupling
 [submodule "extern/tsf"]
 	path = extern/tsf
 	url = https://github.com/schellingb/TinySoundFont.git
