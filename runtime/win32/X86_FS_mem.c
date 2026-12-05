@@ -24,19 +24,30 @@
 
 #include <stdint.h>
 
-#if (defined(__WIN32__) || defined(__WINDOWS__)) && !defined(_WIN32)
-#define _WIN32
-#endif
-
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#else
 #include <stdio.h>
 #include <stdlib.h>
 
-uint32_t current_SEH_frame;
+#if defined(__cplusplus)
+#define THREAD_LOCAL thread_local
+#else
+#define THREAD_LOCAL _Thread_local
 #endif
+
+/* fs:[0], the head of the guest's chain of exception registrations (SEH): the
+ * guest's, of each thread its own, never the host's TIB (whose fields are 64-bit
+ * on x64 Windows).  The main thread starts with 0; a thread of CreateThread with
+ * 0xFFFFFFFF, the end of the chain, as Windows starts one (X86_InitFsThread): a C
+ * library's setjmp reads the registration fs:[0] names unless it is that end. */
+static THREAD_LOCAL uint32_t current_SEH_frame;
+
+#ifdef __cplusplus
+extern "C"
+#endif
+void X86_InitFsThread(void)
+{
+    current_SEH_frame = 0xFFFFFFFFu;
+}
+
 #include "platform.h"
 
 #ifdef __cplusplus
@@ -55,24 +66,12 @@ uint32_t CCALL X86_ReadFsDword(uint32_t addr)
     {
         return x86_guest_stack_bound(addr == 4);
     }
-#ifdef _WIN32
-    // addr == 0
-    uint32_t *address;
-
-    address = (uint32_t *) (addr + (uintptr_t)NtCurrentTeb());
-
-    return *address;
-#else
     if (addr == 0)
     {
         return current_SEH_frame;
     }
-    else
-    {
-        fprintf(stderr, "fs:[0x%x]: a field of the TIB the port does not have (read)\n", (unsigned int)addr);
-        exit(1);
-    }
-#endif
+    fprintf(stderr, "fs:[0x%x]: a field of the TIB the port does not have (read)\n", (unsigned int)addr);
+    exit(1);
 }
 
 #ifdef __cplusplus
@@ -80,23 +79,12 @@ extern "C"
 #endif
 void CCALL X86_WriteFsDword(uint32_t addr, uint32_t value)
 {
-#ifdef _WIN32
-    // addr == 0
-    uint32_t *address;
-
-    address = (uint32_t *) (addr + (uintptr_t)NtCurrentTeb());
-
-    *address = value;
-#else
     if (addr == 0)
     {
         current_SEH_frame = value;
+        return;
     }
-    else
-    {
-        fprintf(stderr, "fs:[0x%x]: a field of the TIB the port does not have (write)\n", (unsigned int)addr);
-        exit(1);
-    }
-#endif
+    fprintf(stderr, "fs:[0x%x]: a field of the TIB the port does not have (write)\n", (unsigned int)addr);
+    exit(1);
 }
 

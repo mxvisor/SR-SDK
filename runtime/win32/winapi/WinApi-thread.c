@@ -67,6 +67,7 @@ extern "C" {
 #endif
 
 void x86_deinitialize_cpu(void);
+void X86_InitFsThread(void);   /* X86_FS_mem.c: fs:[0] of a new thread */
 
 struct winapi_thread {
     SDL_mutex *lock;
@@ -153,6 +154,7 @@ static int SDLCALL thread_main(void *data)
 
     current_thread = t;
     current_thread_id = t->id;
+    X86_InitFsThread();
     Winapi_ThreadCheckpoint();  /* CREATE_SUSPENDED */
 
     arg = t->param;
