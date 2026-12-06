@@ -159,7 +159,8 @@ compares, fxam and fprem, C2 of the trigonometric forms; not after fcomi). Up to
 failing inputs per form are printed; the last line is `forms N, iterations I, failed M`,
 the exit status 1 on a difference. Then the flow test, `sr-exec/flow.asm` built the same
 way and run by `sr-exec/flow.c`: flags a callee leaves for the code after the call (a
-callee with two rets, one that tail-jumps into another) and the jump tables of MSVC's
+callee with two rets, one that tail-jumps into another, one that leaves the caller's flags
+as they were) and the jump tables of MSVC's
 memcpy and memmove in the code (indexed from 1, by a negative index from the end of a
 table that code or another table follows), each with known results; it prints
 `flow: ok` or the calls that went wrong. Needs nasm, MinGW, `opt`/`llc` and an x86-64 host.

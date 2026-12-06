@@ -26,6 +26,8 @@
 ; with registers and checks eax and edx.
 ; - f0, f3, f5: the flags a callee leaves, read after the call (ZF, CF; a
 ;   callee that tail-jumps into another);
+; - f7, f8: a callee that leaves the caller's flags as they were (on every
+;   path, on one of them);
 ; - f1, f2, f4, f6: the jump tables of MSVC's memcpy and memmove in the code:
 ;   indexed from 1 (the displacement inside the instruction before the table),
 ;   by a negative index from the end (code right after the table, or the next
@@ -45,6 +47,8 @@ _start:
     call f4
     call f5
     call f6
+    call f7
+    call f8
     push 0
     call [__imp__ExitProcess@4]
 
@@ -72,6 +76,23 @@ h2: test ecx, ecx
     ret
 h3: mov edx, 1
     jmp h1                          ; its rets are those of h1
+f7: cmp eax, ebx                    ; eax = (eax == ebx)
+    call p1
+    setz al
+    movzx eax, al
+    ret
+f8: cmp eax, ebx                    ; eax = (ecx == 0 ? eax == ebx : ecx == 7)
+    call p2
+    setz al
+    movzx eax, al
+    ret
+p1: push eax                        ; no flag is written
+    mov eax, 3
+    pop eax
+    ret
+p2: jecxz .r                        ; ecx == 0: the flags of the caller
+    cmp ecx, 7
+.r: ret
 
 f2: jmp [ecx*4+DownVec+28]          ; ecx -7..0: eax += -ecx
 f4: jmp [ecx*4+UnwVec]              ; ecx 0..7: edx += ecx

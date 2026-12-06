@@ -84,6 +84,8 @@ int main(void)
             run(0, 5, same ? 5 : 6, e, 0, 0, e == 7);
             run(3, 5, same ? 5 : 6, e, 0, 0, e < 3);
             run(5, 5, same ? 5 : 6, e, 0, 0, e != 7);
+            run(7, 5, same ? 5 : 6, e, 0, 0, same);
+            run(8, 5, same ? 5 : 6, e, 0, 0, e == 0 ? same : e == 7);
         }
     }
     for (e = 1; e <= 3; e++) run(1, e, 0, 0, 0, 0, 10 + e);

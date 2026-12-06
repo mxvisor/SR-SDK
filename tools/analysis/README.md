@@ -39,7 +39,8 @@ Traps met so far:
 - The CRT's helpers can hand their caller a result in the flags: the argument loaders of the math functions
   (ZF for an infinity or a NaN) and the double compare of Watcom's CRT. In 32-bit code SR takes the flags
   read at the return point of a direct call (`call loc_X`) from the rets of its callee, which it finds by
-  following the callee's jumps; an indirect call (`call [esi+0x36]`, `call eax`), the rets behind a jump
+  following the callee's jumps, and the flags a callee reads before it writes any (it leaves the caller's
+  flags to the return point) from the instructions before the call; an indirect call (`call [esi+0x36]`, `call eax`), the rets behind a jump
   table and 16-bit code still need `instruction_flags.sci` lines, which `retflags.py` finds for a new game.
   It knows only entries on the `ret` itself: one put on the instruction that makes the flag is listed again.
 - Machine-translated code of another CPU (its registers are variables in memory, its data lies in the
