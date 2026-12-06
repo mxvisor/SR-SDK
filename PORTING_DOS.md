@@ -97,7 +97,9 @@ that SR does not see being set there: most often a callee returns a result in CF
 caller's `jae`/`jnz` reads it after the call. `tools/analysis/sr_llcode.py flags` repeats SR and
 writes `loc_<return point>,0x00,<mask>` lines into `instruction_flags.sci` until SR passes or a
 region it cannot explain. The format is `loc_X,<flags this instruction must compute>,<flags taken as
-known before it>`, the masks of SR's `FL_*` (CF 01h, ZF 08h, all six 3Fh).
+known before it>`, the masks of SR's `FL_*` (CF 01h, ZF 08h, all six 3Fh). The cases of a switch
+(`jmp [table+ecx*4]`, the table in the data or in the code) need no line: SR asks the jump for the
+flags they read, as it does a `jcc` for its target. A jump through a register (`jmp eax`) still does.
 
 **`unknown weak flags on start of region`** are warnings: look at each once (a `pushf`/`popf`
 pair around an `adc`, flags kept for a later instruction) and write down why it is right.

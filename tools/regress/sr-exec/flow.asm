@@ -28,6 +28,8 @@
 ;   callee that tail-jumps into another);
 ; - f7, f8: a callee that leaves the caller's flags as they were (on every
 ;   path, on one of them);
+; - f9, f10: a switch whose cases read the flags of a compare before its jump
+;   through the table (in the data; in the code, indexed from 1);
 ; - f1, f2, f4, f6: the jump tables of MSVC's memcpy and memmove in the code:
 ;   indexed from 1 (the displacement inside the instruction before the table),
 ;   by a negative index from the end (code right after the table, or the next
@@ -49,6 +51,8 @@ _start:
     call f6
     call f7
     call f8
+    call f9
+    call f10
     push 0
     call [__imp__ExitProcess@4]
 
@@ -94,6 +98,28 @@ p2: jecxz .r                        ; ecx == 0: the flags of the caller
     cmp ecx, 7
 .r: ret
 
+f9: cmp ecx, 2                      ; eax = ecx 0: eax == ebx, 1: eax < ebx, 2: 7, else 0
+    ja S9
+    cmp eax, ebx
+    jmp [ecx*4+SwVec]
+f10: cmp ecx, 3                     ; eax = ecx 1: eax == ebx, 2: eax < ebx, 3: 7, else 0
+    ja S9
+    jecxz S9
+    cmp eax, ebx
+    jmp [ecx*4+SwVec1-4]
+    align 4
+SwVec1: dd S0, S1, S2
+S0: setz al
+    movzx eax, al
+    ret
+S1: setc al
+    movzx eax, al
+    ret
+S2: mov eax, 7
+    ret
+S9: xor eax, eax
+    ret
+
 f2: jmp [ecx*4+DownVec+28]          ; ecx -7..0: eax += -ecx
 f4: jmp [ecx*4+UnwVec]              ; ecx 0..7: edx += ecx
 f1: jmp [eax*4+LeadUpVec-4]         ; eax 1..3: eax = 10 + eax
@@ -132,4 +158,5 @@ T1: inc eax
 T0: ret
 
 section .data
+SwVec: dd S0, S1, S2
 var: times 64 db 0

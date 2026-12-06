@@ -160,7 +160,8 @@ failing inputs per form are printed; the last line is `forms N, iterations I, fa
 the exit status 1 on a difference. Then the flow test, `sr-exec/flow.asm` built the same
 way and run by `sr-exec/flow.c`: flags a callee leaves for the code after the call (a
 callee with two rets, one that tail-jumps into another, one that leaves the caller's flags
-as they were) and the jump tables of MSVC's
+as they were), a switch whose cases read the flags of a compare before the jump through
+its table (in the data; in the code, indexed from 1) and the jump tables of MSVC's
 memcpy and memmove in the code (indexed from 1, by a negative index from the end of a
 table that code or another table follows), each with known results; it prints
 `flow: ok` or the calls that went wrong. Needs nasm, MinGW, `opt`/`llc` and an x86-64 host.

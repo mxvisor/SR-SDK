@@ -24,7 +24,7 @@ paths of the game's files as arguments.
 | `sr_gdb.sh` | SR that crashes on a game's input: an `-O0 -g` build of the game's copy under gdb on the game's inputs, with the backtrace |
 | `udump.c` | decodes a raw section with the udis86 build SR uses (build line in the header) |
 
-`tools/gen_import_shim.py` (the import shim) is in `tools/`. SR passes the flags between regions itself; a game's `instruction_flags.sci` keeps only what it cannot derive (jump-table targets, flags a callee leaves through an indirect call).
+`tools/gen_import_shim.py` (the import shim) is in `tools/`. SR passes the flags between regions itself; a game's `instruction_flags.sci` keeps only what it cannot derive (the targets of a jump through a register, `mov eax, [table+ecx*4]` / `jmp eax`; flags a callee leaves through an indirect call). The cases of a switch, `jmp [table+ecx*4]` with the table in the data or in the code (also indexed from 1 or from its end), get the flags from the instructions before the jump.
 Game-specific scripts (object tables of one executable and so on) stay in the game's `research/`.
 
 Traps met so far:
