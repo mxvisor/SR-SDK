@@ -46,6 +46,9 @@
 # Inputs (an input whose tools are missing is skipped, with a message):
 #   pe_asm   nasm + i686-w64-mingw32-gcc: sr-synth/pe_asm.asm
 #   pe_c     i686-w64-mingw32-gcc: sr-synth/pe_c.c
+#   pe_forms python3 + nasm + i686-w64-mingw32-gcc: the source written by
+#            sr-synth/pe_forms.py, every operand form of the integer and x87
+#            instructions, one per function (SR fails on any it cannot translate)
 #   mz16     nasm: sr-synth/mz16.asm
 #   mz16u    nasm: sr-synth/mz16u.asm, a real-mode program that goes to the
 #            unreal mode, with sr-synth/mz16u.cfg (real_mode_unreal)
@@ -110,6 +113,14 @@ if have nasm && have $MINGW; then
     add_input pe_asm win32
 else
     echo "pe_asm: skipped (needs nasm and $MINGW)" >&2
+fi
+if have python3 && have nasm && have $MINGW; then
+    python3 "$SRC/pe_forms.py" > "$IN/pe_forms.asm"
+    nasm -f win32 -o "$IN/pe_forms.obj" "$IN/pe_forms.asm"
+    $MINGW -nostdlib -e _start -Wl,--dynamicbase -o "$IN/pe_forms.exe" "$IN/pe_forms.obj" -lkernel32
+    add_input pe_forms win32
+else
+    echo "pe_forms: skipped (needs python3, nasm and $MINGW)" >&2
 fi
 if have $MINGW; then
     # -O2 -march=i686: cmovcc, as a Win32 game's compiler makes code

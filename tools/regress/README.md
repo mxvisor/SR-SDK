@@ -96,7 +96,7 @@ tools/regress/sr-synth.sh WORKDIR [COMMIT...]          # default HEAD; @worktree
 SR_REPO=../SR tools/regress/sr-synth.sh /tmp/w master HEAD   # before and after a change
 ```
 
-SR on six small executables built from `sr-synth/` (no game images needed): `pe_asm`
+SR on seven small executables built from `sr-synth/` (no game images needed): `pe_asm`
 (nasm and MinGW: fixups with an address in two operands, movzx/movsx with a 16-bit
 destination, writes to an absolute address from every kind of register, a jump table,
 every cmovcc, div and idiv by a memory byte, seto/setno/setp/setnp, cmpxchg and xadd,
@@ -104,6 +104,9 @@ fcomi/fucomi and every fcmovcc, the frame of MSVC's SEH, bt/bts/btr/btc, bsf/bsr
 memory, bswap, shld/shrd to registers and memory with their flags, the byte-indexed switch
 of MSVC, 16- and 8-bit bsf/bsr/bt*/cmpxchg/xadd/shld/shrd/lea, rol/ror of memory, every
 rcl/rcr, ficom/ficomp, fist m16, fldl2t, fyl2xp1, fincstp/fdecstp, ffree, fnop),
+`pe_forms` (the source written by `sr-synth/pe_forms.py`: every operand form of the
+integer and x87 instructions that SR translates, one per function, so SR names each form
+it cannot translate; fbld/fbstp, fisttp, rep lods and SSE are left out),
 `pe_c` (MinGW, compiled C for the i686: cmovcc, a division of bytes, the atomics: lock
 xadd and lock cmpxchg, an overflow check, compares and selects of floats: fcomi, fucomip,
 fcmovcc, shifts of 64-bit values: shld/shrd by cl, bsr/bsf, bswap), `mz16` (nasm: a real-mode MZ with segment relocations, the
