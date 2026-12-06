@@ -106,7 +106,8 @@ of MSVC, 16- and 8-bit bsf/bsr/bt*/cmpxchg/xadd/shld/shrd/lea, rol/ror of memory
 rcl/rcr, ficom/ficomp, fist m16, fldl2t, fyl2xp1, fincstp/fdecstp, ffree, fnop),
 `pe_forms` (the source written by `sr-synth/pe_forms.py`: every operand form of the
 integer and x87 instructions that SR translates, one per function, so SR names each form
-it cannot translate; fbld/fbstp, fisttp, rep lods and SSE are left out),
+it cannot translate, with shifts and rotations by cl followed by reads of their flags;
+SSE is left out),
 `pe_c` (MinGW, compiled C for the i686: cmovcc, a division of bytes, the atomics: lock
 xadd and lock cmpxchg, an overflow check, compares and selects of floats: fcomi, fucomip,
 fcmovcc, shifts of 64-bit values: shld/shrd by cl, bsr/bsf, bswap), `mz16` (nasm: a real-mode MZ with segment relocations, the

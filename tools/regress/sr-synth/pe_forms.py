@@ -28,8 +28,7 @@ stops at the first). Each function sets all the flags first (cmp), so that an
 instruction which reads them (adc, rcl, setcc, cmovcc...) does not read them
 from its caller.
 
-Left out, as SR does not translate them: fbld/fbstp (BCD), fisttp (SSE3),
-rep lods, and the SSE instructions.
+Left out, as SR does not translate them: the SSE instructions.
 
 Usage: pe_forms.py > pe_forms.asm   (nasm -f win32, linked as pe_asm)"""
 
@@ -76,6 +75,12 @@ def forms():
             for c in ['1', '3', 'cl']:
                 emit(m, first(a), c)
 
+    # by cl with the flags read after (a count of 0 keeps them)
+    for m in ['rol', 'ror', 'shl', 'shr', 'sar']:
+        for a in ['r32', 'm32', 'r16', 'm16', 'r8', 'm8']:
+            rd = ['setc dl', 'seto dh'] + ([] if m in ('rol', 'ror') else ['setz cl', 'sets ch', 'setp bl'])
+            out.append('\n    '.join(['%s %s, cl' % (m, first(a))] + rd))
+
     # one operand
     for m in ['inc', 'dec', 'neg', 'not', 'mul', 'imul', 'div', 'idiv', 'push', 'pop']:
         for a in ['r32', 'm32', 'r16', 'm16', 'r8', 'm8']:
@@ -114,13 +119,12 @@ def forms():
     emit('lea', 'eax', M32[0])
     emit('lea', 'ax', M32[0])
 
-    # string instructions, with and without a prefix (rep lods is left out)
+    # string instructions, with and without a prefix
     for x in ['movsb', 'movsw', 'movsd', 'stosb', 'stosw', 'stosd', 'lodsb', 'lodsw', 'lodsd',
               'scasb', 'scasw', 'scasd', 'cmpsb', 'cmpsw', 'cmpsd']:
         out.append(x)
-        if not x.startswith('lods'):
-            out.append('rep ' + x)
-            out.append('repne ' + x)
+        out.append('rep ' + x)
+        out.append('repne ' + x)
 
     for x in ['cbw', 'cwde', 'cwd', 'cdq', 'clc', 'stc', 'cmc', 'cld', 'std', 'lahf', 'sahf',
               'pushfd', 'popfd', 'pushad', 'popad', 'bswap eax', 'xlatb', 'nop', 'cpuid', 'rdtsc',
@@ -144,6 +148,10 @@ def forms():
         emit(m, 'word [fvar]')
     emit('fild', 'qword [fvar]')
     emit('fistp', 'qword [fvar]')
+    for x in ['word [fvar]', 'dword [fvar]', 'qword [fvar]']:
+        emit('fisttp', x)
+    emit('fbld', 'tword [fvar]')
+    emit('fbstp', 'tword [fvar]')
     for m in ['fld', 'fst', 'fstp']:
         for x in fm + ['st2']:
             emit(m, x)
