@@ -129,6 +129,38 @@ the hash, or `fail` with the hash and the step that failed; its outputs are in
 `$REGRESS_OUT/synth/`. A `CHANGED` there says only that the hash moved: to see how, run
 `sr-synth.sh` with the reference's commit (in `ref/synth-hashes.txt`) and the new one.
 
+## sr-exec.sh
+
+```sh
+tools/regress/sr-exec.sh WORKDIR [SR.exe [ITERATIONS [SEED]]]   # default SR/SR/SR.exe, 2000, 1
+LLASM_FLAGS=-inline-float tools/regress/sr-exec.sh /tmp/x       # x87 as LLVM IR, not calls
+```
+
+Runs the code SR translated and compares it with the CPU: every form of `pe_forms`
+that runs the same in 64-bit mode (`sr-exec/pe_exec.py` leaves out push/pop and the
+other forms of the stack, aaa/daa and the other forms 64-bit mode has not, cpuid, rdtsc,
+xgetbv and ud2), one function per form. `exec_pe.asm` (for SR: the form, then `pushfd`,
+so SR has to calculate every flag; after an x87 form also `fnstsw`/`fnstcw` to memory)
+goes through SR and is built as a game's build does it (`llasm.py -O -m64 -inline-idiv
+-pic -ptrofs`, `opt -O3`, `llc`) and linked without PIE with `sr-exec/harness.c` and
+SR's `llasm-support`; `exec_ref.asm` runs the same form natively (32-bit operands and
+addresses in 64-bit mode). Both sides start from the same random registers, flags and
+memory (edge values often; the inputs kept where a form would fault: no #DE of div, the
+index registers inside `var`, the counts of string forms small) and work on the same
+memory (`_data` of the translation). They must end with the same registers, memory and
+the flags the form defines (none of the undefined ones: AF of the logic forms, OF of a
+shift by more than 1, CF and OF of mul only, and so on; a setcc after a shift is not
+compared when it reads an undefined flag). An x87 form runs on ST(0..2) loaded with
+the precision control at double (as SR calculates), the rounding control random for
+frndint, fist and fbstp; compared: TOP, every register the CPU's tag word has in use
+(exactly; to 1e-12 the results of approximations: f2xm1, fyl2x, fsin, fpatan and the
+constants), the control word and the condition bits the form defines (C0..C3 of the
+compares, fxam and fprem, C2 of the trigonometric forms; not after fcomi). Up to three
+failing inputs per form are printed; the last line is `forms N, iterations I, failed M`,
+the exit status 1 on a difference. Needs nasm, MinGW, `opt`/`llc` and an x86-64 host.
+Not a check of `run_all.sh`: run it after a change to SR's translation of instructions
+or to `llasm-support`.
+
 ## smoke.sh
 
 ```sh

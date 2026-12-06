@@ -109,6 +109,11 @@ def forms():
     for m in ['cmpxchg', 'xadd']:
         for a, b in [('r32', 'r32'), ('m32', 'r32'), ('r16', 'r16'), ('m16', 'r16'), ('r8', 'r8'), ('m8', 'r8')]:
             emit(m, first(a), first(b))
+    emit('cmpxchg8b', 'qword [var]')
+    emit('cmpxchg8b', 'qword [eax]')
+    out.append('cmpxchg8b qword [var]\n    setz dl')
+    # ud2 ends the flow: the function's last instruction
+    out.append('ud2')
     for cc in CC:
         emit('set' + cc, 'al')
         emit('set' + cc, M8[0])
@@ -128,7 +133,7 @@ def forms():
 
     for x in ['cbw', 'cwde', 'cwd', 'cdq', 'clc', 'stc', 'cmc', 'cld', 'std', 'lahf', 'sahf',
               'pushfd', 'popfd', 'pushad', 'popad', 'bswap eax', 'xlatb', 'nop', 'cpuid', 'rdtsc',
-              'leave', 'enter 8, 0', 'aam', 'aad']:
+              'leave', 'enter 8, 0', 'aam', 'aad', 'daa', 'das', 'aaa', 'aas', 'xgetbv']:
         out.append(x)
 
     # x87
