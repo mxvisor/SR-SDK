@@ -58,7 +58,9 @@ cd "$WORK"
 n=$(python3 "$SRC/pe_exec.py" .)
 nasm -f win32 -o exec_pe.obj exec_pe.asm
 i686-w64-mingw32-gcc -nostdlib -e _start -Wl,--dynamicbase -o exec_pe.exe exec_pe.obj -lkernel32
-entry=$(python3 - exec_pe.exe <<'PY'
+# loc_ of the entry point of a PE
+pe_entry() {
+    python3 - "$1" <<'PY'
 import struct, sys
 d = open(sys.argv[1], 'rb').read()
 pe = struct.unpack_from('<I', d, 0x3c)[0]
@@ -66,7 +68,8 @@ entry, = struct.unpack_from('<I', d, pe + 24 + 16)
 base, = struct.unpack_from('<I', d, pe + 24 + 28)
 print('loc_%X' % (base + entry))
 PY
-)
+}
+entry=$(pe_entry exec_pe.exe)
 echo "$entry" > code_entry_points.sci
 rm -f exec_pe.llasm seg*.llinc
 "$SR_EXE" exec_pe.exe exec_pe.llasm > sr.out 2> sr.err || { echo "SR failed, see $WORK/sr.err" >&2; exit 2; }
@@ -98,4 +101,23 @@ for c in llasm_float llasm_divide llasm_int llasm_pushx llasm_movs llasm_stos ll
     g++ -x c++ -O1 -DPTROFS_64BIT -I "$SUPPORT" -c -o "support_$c.o" "$SUPPORT/$c.c"
 done
 gcc -O1 -no-pie -I . -o sr-exec "$SRC/harness.c" exec_pe.o exec_stubs.o exec_ref.o support_*.o -lstdc++ -lm
-./sr-exec "$ITERATIONS" "$SEED"
+status=0
+./sr-exec "$ITERATIONS" "$SEED" || status=1
+
+# the flow test (sr-exec/flow.asm, flow.c): flags across calls, jump tables in code
+nasm -f win32 -o flow.obj "$SRC/flow.asm"
+i686-w64-mingw32-gcc -nostdlib -e _start -Wl,--dynamicbase -o flow.exe flow.obj -lkernel32
+entry=$(pe_entry flow.exe)
+echo "$entry" > code_entry_points.sci
+rm -f flow.llasm seg*.llinc
+"$SR_EXE" flow.exe flow.llasm > sr-flow.out 2> sr-flow.err || { echo "SR failed on flow.exe, see $WORK/sr-flow.err" >&2; exit 2; }
+# shellcheck disable=SC2086
+python3 "$SDK/llasm/llasm.py" flow.llasm -O -m64 -inline-idiv -pic -ptrofs $LLASM_FLAGS \
+    -I . -I "$SDK/tools/regress/sr-synth/llinc/win32" $inc -I "$SUPPORT" \
+    > flow.ll 2> llasm-flow.log || { echo "llasm.py failed, see $WORK/llasm-flow.log" >&2; exit 2; }
+python3 "$SRC/pe_exec.py" --glue seg01_code.llinc flow.ll "$entry" > /dev/null
+"$OPT" -O3 -o flow.bc flow.ll
+"$LLC" -O=3 -filetype=obj -mtriple=x86_64-unknown-linux-gnu --relocation-model=static -o flow.o flow.bc
+gcc -O1 -no-pie -o sr-flow "$SRC/flow.c" flow.o exec_stubs.o
+./sr-flow || status=1
+exit $status
