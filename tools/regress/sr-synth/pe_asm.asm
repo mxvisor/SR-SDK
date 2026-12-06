@@ -29,8 +29,12 @@
 ; cmpxchg and xadd with lock, to memory and to a register; fcomi, fcomip,
 ; fucomi, fucomip and every fcmovcc; the frame of MSVC's SEH (fs:0), bt, bts,
 ; btr and btc to registers and to memory, bsf and bsr from memory, bswap, shld
-; and shrd to registers and to memory (count in cl or an immediate) and the
-; switch of MSVC (an index table of bytes, then a jump table).
+; and shrd to registers and to memory (count in cl or an immediate, the flags
+; read after them) and the
+; switch of MSVC (an index table of bytes, then a jump table); bsf/bsr, bt*,
+; cmpxchg/xadd, shld/shrd and lea of 16 and 8 bits in 32-bit code; rol/ror
+; of memory, shifts of a word in memory by cl, every rcl/rcr; ficom, ficomp,
+; fist to a word, fldl2t, fyl2xp1, fincstp, fdecstp, ffree and fnop.
 
 bits 32
 extern _ExitProcess@4
@@ -163,6 +167,63 @@ l5: bsf eax, [var2]
     shrd [var1], edi, 9
     test eax, eax
     jz l6
+    ; the flags of shld and shrd: OF of a count of 1, CF, SF, PF, ZF
+    shld eax, edx, 1
+    seto bl
+    shrd eax, edx, cl
+    setc bh
+    shld [var1], esi, cl
+    sets dl
+    shrd [var1], edi, 9
+    setp dh
+    jz l6
+    ; 16- and 8-bit forms in 32-bit code
+    bsf ax, si
+    bsr ax, [var1]
+    setz cl
+    bts ax, 3
+    bts ax, si
+    btr ax, si
+    btc ax, si
+    setc cl
+    cmpxchg [var1], ax
+    cmpxchg [var3], bl
+    setz cl
+    xadd ax, si
+    xadd [var3], al
+    sets cl
+    shld ax, si, cl
+    shrd word [var1], si, 3
+    setc cl
+    shld word [var1], si, cl
+    seto cl
+    lea si, [ebx+eax*2+4]
+    ; rotations: memory, by cl, rcl/rcr of every form
+    rol dword [var1], cl
+    ror byte [var3], 3
+    rol word [var1], 1
+    shl word [var1], cl
+    clc
+    rcl eax, cl
+    rcr dword [var1], 3
+    rcl byte [var3], 1
+    rcr ax, cl
+    setc cl
+    rcl bh, 5
+    seto ch
+    ; x87: ficom, ficomp, fist m16, fldl2t, fyl2xp1, fincstp, fdecstp, ffree, fnop
+    fild dword [var1]
+    ficom dword [var1]
+    ficomp word [var1]
+    fist word [var2]
+    fldl2t
+    fld1
+    fyl2xp1
+    fincstp
+    fdecstp
+    ffree st1
+    fnop
+    fstp dword [fv1]
     ; the switch of MSVC: an index table of bytes, then a jump table
     movzx eax, byte [btab+ecx]
     jmp [jtab2+eax*4]

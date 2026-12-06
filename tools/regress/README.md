@@ -101,7 +101,9 @@ SR on six small executables built from `sr-synth/` (no game images needed): `pe_
 destination, writes to an absolute address from every kind of register, a jump table,
 every cmovcc, div and idiv by a memory byte, seto/setno/setp/setnp, cmpxchg and xadd,
 fcomi/fucomi and every fcmovcc, the frame of MSVC's SEH, bt/bts/btr/btc, bsf/bsr from
-memory, bswap, shld/shrd to registers and memory, the byte-indexed switch of MSVC),
+memory, bswap, shld/shrd to registers and memory with their flags, the byte-indexed switch
+of MSVC, 16- and 8-bit bsf/bsr/bt*/cmpxchg/xadd/shld/shrd/lea, rol/ror of memory, every
+rcl/rcr, ficom/ficomp, fist m16, fldl2t, fyl2xp1, fincstp/fdecstp, ffree, fnop),
 `pe_c` (MinGW, compiled C for the i686: cmovcc, a division of bytes, the atomics: lock
 xadd and lock cmpxchg, an overflow check, compares and selects of floats: fcomi, fucomip,
 fcmovcc, shifts of 64-bit values: shld/shrd by cl, bsr/bsf, bswap), `mz16` (nasm: a real-mode MZ with segment relocations, the
