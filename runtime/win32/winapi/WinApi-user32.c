@@ -934,6 +934,7 @@ static int find_event(SDL_Event *event, int remove, int wait)
 
     if (Thread_Exit) Game_StopMain();
     Game_AutoKeysStart();   /* a game that reads its keys from the messages only polls no key state */
+    Winapi_FlipShow(wait);
 
     if (priority_event.type)
     {
@@ -2860,6 +2861,7 @@ uint32_t CCALL MsgWaitForMultipleObjects_c(uint32_t nCount, uint32_t pHandles, u
 
     (void)dwWakeMask;
     if ((nCount > 64) || ((nCount != 0) && (pHandles == 0))) return WAIT_FAILED;
+    Winapi_FlipShow(dwMilliseconds != 0);
 
     start = SDL_GetTicks();
     for (;;)

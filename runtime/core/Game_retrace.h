@@ -45,6 +45,10 @@ void Game_RetraceWait(void);
 void Game_RetraceFlip(int wait);
 /* the last flip is shown at most two refresh periods ago: the game flips */
 int Game_RetraceFlipping(void);
+/* the last flip is not shown yet: its retrace has not come */
+int Game_RetraceFlipPending(void);
+/* sleeps until the last flip is shown */
+void Game_RetraceWaitFlip(void);
 /* <GAME>_FPS=1: one more frame shown (DirectDraw's present, Glide's swap) */
 void Game_CountFrame(void);
 

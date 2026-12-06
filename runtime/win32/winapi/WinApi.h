@@ -182,6 +182,9 @@ uint32_t Winapi_CloseObject(handle hObject);
 void *Winapi_CreateMutex(int initially_owned);
 /* a suspended guest thread stops here: every wait and Sleep pass through it */
 void Winapi_ThreadCheckpoint(void);
+/* the frame of the thread's last flip, at its retrace: now if the retrace has come, or
+ * (wait) after a sleep until it (WinApi-ddraw.c); a thread calls it before it sleeps or waits */
+void Winapi_FlipShow(int wait);
 /* SetThreadPriority of a thread handle or of the current thread (pseudo handle: NULL) */
 uint32_t Winapi_SetThreadPriority(handle hThread, int32_t nPriority);
 #ifdef __cplusplus

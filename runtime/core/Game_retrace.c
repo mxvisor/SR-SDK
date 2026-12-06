@@ -121,6 +121,11 @@ int Game_RetraceFlipping(void)
            (now < retrace_shown + (uint64_t)(2.0 / retrace_hz * (double)SDL_GetPerformanceFrequency()));
 }
 
+int Game_RetraceFlipPending(void)
+{
+    return (retrace_shown != 0) && (SDL_GetPerformanceCounter() < retrace_shown);
+}
+
 int Game_RetraceIn(void)
 {
     double pos = retrace_position(SDL_GetPerformanceCounter());
@@ -135,6 +140,11 @@ void Game_RetraceWait(void)
 
     if ((pos - floor(pos)) < RETRACE_PART) return;
     retrace_sleep_until(retrace_next(now));
+}
+
+void Game_RetraceWaitFlip(void)
+{
+    retrace_sleep_until(retrace_shown);
 }
 
 void Game_RetraceFlip(int wait)

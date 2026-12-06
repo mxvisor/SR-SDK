@@ -3375,6 +3375,7 @@ void CCALL Sleep_c(uint32_t cMilliseconds)
 #endif
 
     Winapi_ThreadCheckpoint();
+    Winapi_FlipShow(cMilliseconds != 0);
 
 #ifdef _WIN32
     Sleep(cMilliseconds);

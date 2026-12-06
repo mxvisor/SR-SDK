@@ -313,6 +313,7 @@ uint32_t CCALL SleepEx_c(uint32_t dwMilliseconds, uint32_t bAlertable)
 {
     (void)bAlertable;
     Winapi_ThreadCheckpoint();
+    Winapi_FlipShow(dwMilliseconds != 0);
     SDL_Delay(dwMilliseconds);
     return 0;
 }
@@ -454,6 +455,7 @@ uint32_t CCALL WaitForSingleObject_c(uint32_t a0, uint32_t a1)
     uint32_t start;
 
     Winapi_ThreadCheckpoint();
+    Winapi_FlipShow(a1 != 0);
     if ((a0 == 0) || (a0 == PSEUDO_CURRENT_PROCESS) || (a0 == PSEUDO_CURRENT_THREAD)) return WAIT_FAILED;
     h = (handle)GAME_GUEST32_TO_PTR(a0);
 
@@ -535,6 +537,7 @@ uint32_t CCALL WaitForMultipleObjectsEx_c(uint32_t a0, uint32_t a1, uint32_t a2,
     (void)a2; (void)a4;
     if ((a0 == 0) || (a0 > 64) || (a1 == 0)) return WAIT_FAILED;
     handles = (const uint32_t *)GAME_GUEST32_TO_PTR(a1);
+    Winapi_FlipShow(a3 != 0);
     if (thread_log())
     {
         static SDL_atomic_t logged;

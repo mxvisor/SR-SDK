@@ -45,6 +45,7 @@
 #include "Game_ui.h"
 #include "Game_osd.h"
 #include "Game_retrace.h"
+#include "WinApi.h"
 
 /* GAME_WINAPI_TOUCH_GAMEPAD 1 (WinApi-user32.c): on Android every mode fills a
  * 4:3 display, as on the monitor of the game's time (320x200 is not 4:3 in
@@ -438,12 +439,18 @@ void Winapi_SurfaceToBgra(struct IDirectDrawSurface_c *prim, uint32_t *dst, int 
  * A flip after the flipping thread read a file does not wait: a loading screen flips after
  * every step of the loading, and the disc of its time, not the monitor, was what held it. */
 
-/* A palette change shows at the next retrace, as the flip asked for just after it does: a
- * game that flips (a movie fading in) gets one frame for both. While the game flips (its last
- * flip is not older than two refresh periods) the change waits for the next flip; when it
- * does not, the next SetEntries or wait for the retrace shows it. */
+/* A flip shows at its retrace, not at once: the frame waits for it (Winapi_FlipShow), and a
+ * palette change before it (the first frame of a new screen and its colours, set just after
+ * the flip) shows with it, as on the hardware. A thread that calls Sleep, a wait or a look at
+ * its messages shows the frame of its flip there (when it waits, at the retrace).
+ * A palette change at another time shows at the next retrace: with the next flip while the
+ * game flips (its last flip is not older than two refresh periods), so a game that flips (a
+ * movie fading in) gets one frame for both; when the game does not flip, at the next
+ * SetEntries or wait for the retrace. */
 static int palette_pending;
 static void palette_show(void);
+static int flip_unshown;          /* the last flip waits for its retrace */
+static SDL_threadID flip_thread;  /* the thread of that flip, the one that shows it */
 
 void Winapi_RetraceStart(double hz)
 {
@@ -452,12 +459,14 @@ void Winapi_RetraceStart(double hz)
 
 int Winapi_RetraceIn(void)
 {
+    Winapi_FlipShow(0);
     palette_show();
     return Game_RetraceIn();
 }
 
 void Winapi_RetraceWait(void)
 {
+    Winapi_FlipShow(1);
     palette_show();
     Game_RetraceWait();
 }
@@ -512,6 +521,7 @@ static int FrontUnchanged(struct IDirectDrawSurface_c *s)
 static void Present(struct IDirectDraw_c *dd)
 {
     palette_pending = 0;
+    flip_unshown = 0;
     Game_CountFrame();
     /* Direct3D's picture too: WinApi-d3dgl.c draws into the primary's mirror */
     if ((dd->Primary != NULL) && (dd->Window != NULL)) Winapi_D3dGLPresent(dd->Primary, dd->Window);
@@ -1867,6 +1877,9 @@ uint32_t CCALL IDirectDrawSurface_Flip_c(struct IDirectDrawSurface_c *lpThis, st
     src = (lpDDSurfaceTargetOverride != NULL) ? lpDDSurfaceTargetOverride : lpThis->lpBackbuffer;
     if (src == NULL) return DDERR_INVALIDPARAMS;
 
+    /* the frame of the last flip, if it waits yet, before this one */
+    if (flip_unshown) Present(lpThis->dd);
+
     /* the back buffer keeps its contents, the front buffer is a copy of it
      * (with Direct3D on OpenGL a copy on the GPU when the picture is there) */
 #ifdef GAME_D3D_GL
@@ -1875,8 +1888,13 @@ uint32_t CCALL IDirectDrawSurface_Flip_c(struct IDirectDrawSurface_c *lpThis, st
     memcpy(lpThis->pixels, src->pixels, lpThis->height * lpThis->pitch);
     lpThis->flipped = 1;
     /* shown at the next retrace; a flip while the last one is not shown yet waits */
-    if (!(dwFlags & DDFLIP_NOVSYNC)) Winapi_RetraceFlip();
-    Present(lpThis->dd);
+    if (!(dwFlags & DDFLIP_NOVSYNC))
+    {
+        Winapi_RetraceFlip();
+        flip_unshown = 1;
+        flip_thread = SDL_ThreadID();
+    }
+    else Present(lpThis->dd);
 
     SDL_Delay(Display_DelayAfterFlip);
 
@@ -2085,6 +2103,7 @@ uint32_t CCALL IDirectDrawSurface_Lock_c(struct IDirectDrawSurface_c *lpThis, vo
     uint8_t *p;
 
     if ((lpThis == NULL) || (lpDDSurfaceDesc == NULL)) return DDERR_INVALIDPARAMS;
+    Winapi_FlipShow(0);
 
     if (lpThis->locked) return DDERR_SURFACEBUSY;
 
@@ -2492,16 +2511,28 @@ uint32_t CCALL IDirectDrawPalette_SetEntries_c(struct IDirectDrawPalette_c *lpTh
     /* a palette change shows on the screen at the next retrace, with the next flip if the
      * game flips */
     palette_pending = 1;
-    palette_show();
+    /* a flip that waits for its retrace shows it */
+    if (!flip_unshown) palette_show();
     return DD_OK;
 }
 
 static void palette_show(void)
 {
-    if (palette_pending && (winapi_dd_screen != NULL) && !Game_RetraceFlipping())
+    if (palette_pending && !flip_unshown && (winapi_dd_screen != NULL) && !Game_RetraceFlipping())
     {
         Present(winapi_dd_screen);
     }
+}
+
+void Winapi_FlipShow(int wait)
+{
+    if (!flip_unshown || (winapi_dd_screen == NULL) || (SDL_ThreadID() != flip_thread)) return;
+    if (Game_RetraceFlipPending())
+    {
+        if (!wait) return;
+        Game_RetraceWaitFlip();
+    }
+    Present(winapi_dd_screen);
 }
 
 
