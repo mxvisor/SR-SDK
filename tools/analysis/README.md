@@ -24,7 +24,7 @@ paths of the game's files as arguments.
 | `sr_gdb.sh` | SR that crashes on a game's input: an `-O0 -g` build of the game's copy under gdb on the game's inputs, with the backtrace |
 | `udump.c` | decodes a raw section with the udis86 build SR uses (build line in the header) |
 
-`tools/gen_import_shim.py` (the import shim) is in `tools/`. SR passes the flags between regions itself; a game's `instruction_flags.sci` keeps only what it cannot derive (jump-table targets, flags a callee leaves).
+`tools/gen_import_shim.py` (the import shim) is in `tools/`. SR passes the flags between regions itself; a game's `instruction_flags.sci` keeps only what it cannot derive (jump-table targets, flags a callee leaves through an indirect call).
 Game-specific scripts (object tables of one executable and so on) stay in the game's `research/`.
 
 Traps met so far:
@@ -37,9 +37,11 @@ Traps met so far:
   numbers (16.16: `0x5a0000` is 90.0) then get relocated and the data goes wrong. Look through a
   new `relocations.csv` for such constants.
 - The CRT's helpers can hand their caller a result in the flags: the argument loaders of the math functions
-  (ZF for an infinity or a NaN) and the double compare of Watcom's CRT. SR
-  does not keep flags across a `ret`; `retflags.py` finds these rets for a new game. It knows only entries on
-  the `ret` itself: one put on the instruction that makes the flag is listed again.
+  (ZF for an infinity or a NaN) and the double compare of Watcom's CRT. In 32-bit code SR takes the flags
+  read at the return point of a direct call (`call loc_X`) from the rets of its callee, which it finds by
+  following the callee's jumps; an indirect call (`call [esi+0x36]`, `call eax`), the rets behind a jump
+  table and 16-bit code still need `instruction_flags.sci` lines, which `retflags.py` finds for a new game.
+  It knows only entries on the `ret` itself: one put on the instruction that makes the flag is listed again.
 - Machine-translated code of another CPU (its registers are variables in memory, its data lies in the
   code section between the routines, its routines return the condition codes): an emulated address
   register holds code and data addresses alike (`pe_codeptrs.py --data-var`), and a table of 16-bit

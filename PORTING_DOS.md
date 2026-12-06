@@ -224,7 +224,9 @@ the range first and the mode after: with the old range kept, its pointer stops h
 
 ## 7. Flags across a `ret`
 
-SR does not carry flags from a `ret` to its caller unless told. A callee that returns its answer in
+In 32-bit code SR carries the flags from the rets of a callee to the return point of a direct call
+(`call loc_X`): it follows the callee's jumps to its rets. What it cannot follow needs lines: an
+indirect call (`call [esi+0x36]`), rets behind a jump table, and 16-bit code. There a callee that returns its answer in
 ZF or CF (`xor dx, dx` / `dec dx` before the `ret`, a `stc`) and a caller that reads it after the
 call (`jnz`) go wrong in silence: the caller sees the flags of some instruction before the call. The
 game runs, but a decision in it is wrong (an object that never lands, a collision that never

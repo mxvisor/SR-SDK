@@ -34,7 +34,8 @@
 ; switch of MSVC (an index table of bytes, then a jump table); bsf/bsr, bt*,
 ; cmpxchg/xadd, shld/shrd and lea of 16 and 8 bits in 32-bit code; rol/ror
 ; of memory, shifts of a word in memory by cl, every rcl/rcr; ficom, ficomp,
-; fist to a word, fldl2t, fyl2xp1, fincstp, fdecstp, ffree and fnop.
+; fist to a word, fldl2t, fyl2xp1, fincstp, fdecstp, ffree and fnop; flags
+; read at the return point of a call, which the rets of the callee leave.
 
 bits 32
 extern _ExitProcess@4
@@ -231,6 +232,16 @@ l6: mov ecx, [ebp-16]
     mov [fs:0], ecx
     mov esp, ebp
     pop ebp
+    ; flags that a callee leaves for its caller (the CRT's argument loaders return ZF),
+    ; read at the return point: from the rets of the callee, not from before the call
+    cmp eax, ebx
+    call rf1
+    jz l2
+    mov ecx, 5
+    call rf2
+    setc al
+    call rf3
+    jnz l2
 l2: push 0
     call [__imp__ExitProcess@4]
 seh1:
@@ -240,6 +251,19 @@ sub1:
     mov eax, [esp+4]
     add eax, [var1+eax*4]
     ret
+rf1:
+    cmp ecx, 7
+    ret
+rf2:
+    test ecx, ecx
+    jz .z
+    cmp ecx, 3
+    ret
+.z: stc
+    ret
+rf3:
+    mov edx, 1
+    jmp rf1                         ; its rets are those of rf1
 
 section .data
 var1: dd 1, 2, 3, 4
