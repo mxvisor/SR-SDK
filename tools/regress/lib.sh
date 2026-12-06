@@ -62,3 +62,18 @@ select_games() {
         echo "$id"
     done
 }
+
+# The GL and Vulkan of a game on an Xvfb: Mesa's only (llvmpipe, lavapipe), as the
+# Xvfb's GLX gives the native build. Wine's EGL would otherwise take the first vendor
+# of glvnd, a GPU's driver (NVIDIA's): closing its device after the game's exit takes
+# the kernel about a second, the wineserver kills the process half a second after
+# its last thread (SIGKILL, rc=137), and the smoke test of a game that closed cleanly
+# fails now and then.
+headless_gl() {
+    local egl=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+    local vk=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+    [ -f "$egl" ] && export __EGL_VENDOR_LIBRARY_FILENAMES=$egl
+    export __GLX_VENDOR_LIBRARY_NAME=mesa
+    [ -f "$vk" ] && export VK_DRIVER_FILES=$vk
+    return 0
+}

@@ -58,6 +58,7 @@ export DISPLAY=:$(head -n1 "$DF"); rm -f "$DF"
 trap 'kill $XPID 2>/dev/null' EXIT
 unset WAYLAND_DISPLAY
 export SDL_AUDIODRIVER=dummy
+headless_gl
 if [ $MODE = wine ]; then
     export WINEPREFIX=$HOME/.cache/$PFX WINEDEBUG=${WINEDEBUG:--all}
     . "$REGRESS_DIR/../wine_dummy_audio.sh"; wine_dummy_audio

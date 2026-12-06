@@ -75,6 +75,7 @@ trap 'kill $XPID 2>/dev/null' EXIT
 # without a WM; and never the real desktop: SDL would take Wayland first
 unset WAYLAND_DISPLAY
 export SDL_AUDIODRIVER=dummy
+headless_gl
 
 # SMOKE_TAG is only in the game's environment, to find what it leaves behind
 ENVV=("SMOKE_TAG=$TAG" "${P}_DATA_DIR=$DATA" "${P}_WRITE_ROOT=$WR")
