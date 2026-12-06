@@ -1229,9 +1229,30 @@ void Winapi_D3dGLDraw(uint32_t type, const d3dgl_vert *verts, uint32_t nverts,
 
 /* ---- the image of the target's memory on the window ---- */
 
+static void present(struct IDirectDrawSurface_c *target, struct SDL_Window *window);
+
+/* Two threads of a game may show a frame at once (one flips, another sets the palette or
+ * blits onto the primary): the context is current in one of them, the other would draw
+ * without it, so one present waits for the other. */
 void Winapi_D3dGLPresent(struct IDirectDrawSurface_c *target, struct SDL_Window *window)
 {
+    static SDL_SpinLock create;
+    static SDL_mutex *lock;
+
     if ((target == NULL) || (window == NULL)) return;
+    if (lock == NULL)
+    {
+        SDL_AtomicLock(&create);
+        if (lock == NULL) lock = SDL_CreateMutex();
+        SDL_AtomicUnlock(&create);
+    }
+    if (lock != NULL) SDL_LockMutex(lock);
+    present(target, window);
+    if (lock != NULL) SDL_UnlockMutex(lock);
+}
+
+static void present(struct IDirectDrawSurface_c *target, struct SDL_Window *window)
+{
     if (!Winapi_D3dGLContext(window)) return;
 
     /* the picture a Flip left on the GPU */

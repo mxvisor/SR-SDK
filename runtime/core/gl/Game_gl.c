@@ -173,6 +173,7 @@ GLuint Game_GlCompileShader(GLenum type, const char *src, const char *tag)
     if (!ok)
     {
         char log[1024];
+        log[0] = 0;
         glGetShaderInfoLog(sh, sizeof(log), NULL, log);
         eprintf("Game_Gl: %s shader: %s\n", tag, log);
         glDeleteShader(sh);
