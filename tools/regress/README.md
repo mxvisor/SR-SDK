@@ -116,7 +116,7 @@ real-mode MZ that goes to the unreal mode), `le32` (nasm: an LE of DOS/4G, its h
 by hand: fixups of 32-bit offsets, a jump table in the data object) and `ne16` (nasm: an
 NE of Borland's RTM, its header by hand: relocations of selectors, a chain of places,
 an absolute import and a far call to an import of KERNEL). An input's `sr-synth/NAME.cfg`, when there is
-one, is its `SR.cfg` (`mz16u.cfg`: `real_mode_unreal = yes` and `real_mode_selector` of its code selector).
+one, is its `SR.cfg` (`mz16u.cfg`: `real_mode_unreal = yes`; the base of its code selector SR reads from the GDT of `lgdt`).
 An input whose tools are missing is skipped. Each output is hashed and then built as a
 game's build does it (`llasm.py -O -m64 -inline-idiv -pic -ptrofs`, `opt -O3`, `llc`),
 with `sr-synth/llinc/<kind>/extern.llinc` in place of a game's. One line per commit and

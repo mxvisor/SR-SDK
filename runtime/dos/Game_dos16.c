@@ -301,9 +301,18 @@ uint32_t x86_cr0 = 0x10u;
 }
 static uint32_t gdt_base, gdt_limit;
 /* the segment registers x86_segment_unreal16 loaded (a bit each), the value
- * (in x86_*_sel) and the base of the load */
+ * (in x86_*_sel) and the base of the load; the runtime clears the bit when it
+ * sets a base itself (unreal_forget) */
 static uint32_t * const unreal_selectors[6] = { &x86_es_sel, &x86_cs_sel, &x86_ss_sel, &x86_ds_sel, &x86_fs_sel, &x86_gs_sel };
 static uint32_t unreal_loaded_base[6], unreal_loaded;
+
+/* the runtime set the base of a segment register (0 ES ... 5 GS) itself:
+ * its value is the base >> 4 again, even when the base is the one of the
+ * program's last load */
+static inline void unreal_forget(int segment)
+{
+    unreal_loaded &= ~(1u << segment);
+}
 
 /* lgdt: the limit and the base at linear; a 24-bit base, or with o32 (66) a
  * 32-bit one */
@@ -345,9 +354,8 @@ extern "C" void CCALL x86_segment_unreal16(CPU, uint32_t segment, uint32_t value
 
 /* the value of a segment register (0 ES ... 5 GS) with real_mode_unreal: what
  * the program loaded last (a selector stays in the register when PE goes
- * off), while its base is the one of that load; segment << 4 from anything
- * else (the runtime sets ES of a DOS function, CS of an interrupt), so the
- * base >> 4 */
+ * off), until the runtime sets the base itself (ES of a DOS function, CS of
+ * an interrupt: unreal_forget), then the base >> 4 */
 extern "C" uint32_t CCALL x86_segment_value16(CPU, uint32_t segment)
 {
     static uint32_t * const bases[6] = { &x86_es, &x86_cs, &x86_ss, &x86_ds, &x86_fs, &x86_gs };
@@ -444,6 +452,7 @@ extern "C" uint32_t CCALL x86_dispatch16(CPU, uint32_t linear)
             const uint16_t flags = pop16(cpu);
             cpu->_eflags = (cpu->_eflags & ~0x0dd5u) | (flags & 0x0dd5u);
             x86_cs = (uint32_t)cs << 4;
+            unreal_forget(1);
             linear = x86_cs + ip;
             continue;
         }
@@ -768,8 +777,9 @@ static void run_proc(_cpu *cpu, uint32_t proc)
 
 static int isr_running;
 
-/* the segment registers (bases and selectors), kept around a nested run */
-struct seg_state { uint32_t base[6], selector[6]; };
+/* the segment registers (bases and selectors, and which ones hold a value of
+ * the unreal mode), kept around a nested run */
+struct seg_state { uint32_t base[6], selector[6], unreal_base[6], unreal_loaded; };
 
 static void seg_save(struct seg_state *state)
 {
@@ -777,6 +787,8 @@ static void seg_save(struct seg_state *state)
     state->base[3] = x86_ds; state->base[4] = x86_fs; state->base[5] = x86_gs;
     state->selector[0] = x86_es_sel; state->selector[1] = x86_cs_sel; state->selector[2] = x86_ss_sel;
     state->selector[3] = x86_ds_sel; state->selector[4] = x86_fs_sel; state->selector[5] = x86_gs_sel;
+    memcpy(state->unreal_base, unreal_loaded_base, sizeof(unreal_loaded_base));
+    state->unreal_loaded = unreal_loaded;
 }
 
 static void seg_restore(const struct seg_state *state)
@@ -785,6 +797,8 @@ static void seg_restore(const struct seg_state *state)
     x86_ds = state->base[3]; x86_fs = state->base[4]; x86_gs = state->base[5];
     x86_es_sel = state->selector[0]; x86_cs_sel = state->selector[1]; x86_ss_sel = state->selector[2];
     x86_ds_sel = state->selector[3]; x86_fs_sel = state->selector[4]; x86_gs_sel = state->selector[5];
+    memcpy(unreal_loaded_base, state->unreal_base, sizeof(unreal_loaded_base));
+    unreal_loaded = state->unreal_loaded;
 }
 
 /* the program's handler of a vector: CS gets its segment (its selector), and
@@ -798,6 +812,7 @@ static uint32_t vector_enter(_cpu *cpu, uint8_t vector)
 #else
     (void)cpu;
     x86_cs = (uint32_t)rd16(vector * 4u + 2) << 4;
+    unreal_forget(1);
     return x86_cs + rd16(vector * 4u);
 #endif
 }
@@ -2387,6 +2402,7 @@ static void interrupt16(_cpu *cpu, uint8_t number)
     cpu->_esi = regs.esi; cpu->_edi = regs.edi; cpu->_ebp = regs.ebp;
     cpu->_eflags = (cpu->_eflags & ~(FLAG_CF | FLAG_ZF)) | (regs.eflags & (FLAG_CF | FLAG_ZF));
     x86_es = (uint32_t)es << 4;
+    unreal_forget(0);
 }
 #endif
 
@@ -2440,6 +2456,8 @@ extern "C" void CCALL x86_int16(CPU, uint32_t number)
             run_proc(cpu, proc);
             x86_cs = segments.base[1];
             x86_cs_sel = segments.selector[1];
+            unreal_loaded_base[1] = segments.unreal_base[1];
+            unreal_loaded = (unreal_loaded & ~2u) | (segments.unreal_loaded & 2u);
             return;
         }
         *cpu = saved;
@@ -2612,6 +2630,7 @@ uint32_t Game_Dos16Start(void *cpu_pointer)
     x86_ds = x86_es = DOS_PSP_ADDRESS;
     x86_ss = ((W(0x0e) + base) & 0xffffu) << 4;
     x86_cs = ((W(0x16) + base) & 0xffffu) << 4;
+    unreal_loaded = 0;
     /* the wrapper of the entry (c_start_) takes 4 from esp (run_proc) */
     cpu->_esp = W(0x10) + 4;
     psp_end = TOP_SEGMENT;
