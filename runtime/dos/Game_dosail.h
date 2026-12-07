@@ -28,7 +28,7 @@
 #include <stdint.h>
 
 /* The Miles Sound System (AIL 3.x) a DOS4GW game was linked with, replaced
- * natively (Game_dosail.c over core/Game_ail.c): its timer service on the
+ * natively (Game_dosail.c over core/audio/Game_ail.c): its timer service on the
  * PIT and its digital driver.  The game's external_procedures.sci routes the
  * entry points it calls to the SR_AIL_* procedures of llasm/ail.llinc, which
  * its own llasm includes; they call these. */

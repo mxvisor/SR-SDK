@@ -46,7 +46,7 @@
  * its in the window, until the window loses the focus; the port's panel shows
  * the host's pointer, free, while it is open.
  *
- * With the mod Gyro_Mouse (core/Game_gyro.h) on and a gyroscope there, the
+ * With the mod Gyro_Mouse (core/input/Game_gyro.h) on and a gyroscope there, the
  * position is the driver's own: turning the device moves it, and a touch away
  * from the on-screen buttons (gyro_mouse) and function 4 set it, so a tap puts
  * the pointer under the finger and the turns go on from there.  An on-screen

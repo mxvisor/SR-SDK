@@ -24,7 +24,7 @@
 
 /* The drivers of the Miles AIL/32 2.x (the Audio Interface Library before the
  * Miles Sound System) a DOS4GW game was linked with, over the SDK's AIL
- * (core/Game_ail.c).
+ * (core/audio/Game_ail.c).
  *
  * The game loads a driver (an .ADV or a DLL) into its memory itself and hands
  * it to AIL_register_driver; every other call of the API is a stub that puts

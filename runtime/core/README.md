@@ -2,35 +2,34 @@
 
 Threads, memory, the window and its frontends, the OSD and its font, printf, Android
 start-up, and what the DOS and the Win32 ports share. A game that has no use for a file
-leaves it out with `runtime_skip=` of its `game.cfg`.
+leaves it out with `runtime_skip=` of its `game.cfg`. The root holds the base; the parts are in
+subdirectories (`RUNTIME_CORE_PARTS` of `scons/game.py`), whose headers are on the include path
+as the root's are, so a file includes them by name.
+
+### The root: memory, threads, the event loop, the settings, the log, Android
 
 - `Game_memory.c`, `.h`: the guest window ([`../README.md`](../README.md#the-guests-memory));
 - `Game_thread.c`, `.h`, `Game_eventloop.c`: the threads, the event loop, the windows
   (`Game_WindowCreate`, `Game_RunOnMain`);
-- `display/`, `input/`, `audio/`: the default window ([`../README.md`](../README.md#the-window)),
-  input and sound of a port (`pc.c` each); `gl/`: the OpenGL that shows the picture, with its
+- `display/pc.c`, `input/pc.c`, `audio/pc.c`: the default window ([`../README.md`](../README.md#the-window)),
+  input and sound of a port; `gl/`: the OpenGL that shows the picture, with its
   filters (xBR), and `Display_Antialiasing` of a 3D scene on it;
 - `glide/`: 3dfx Glide 2.x on OpenGL (`glide=yes` of `game.cfg`): `Glide2x.c`, the names a program
   looks up (`Glide2x-proc.c`), the bridges (`llasm/`; `glide2x.llinc` declares them for a DOS
   program's `external_procedures.sci`); the window and the retrace come from
   `runtime/<platform>/glide/Glide2x-host.c` (`Glide2x-host.h`);
-- `Game_retrace.c`, `.h`: the vertical retrace of a renderer without a VGA (DirectDraw, Glide), a
-  clock of its mode's refresh rate, and `<GAME>_FPS=1`;
-- `Game_ui.c`, `.h`: the port's own screen interface over the game's picture: the touch gamepad,
-  one client (the window menu, a dialog) and the on-screen display, drawn after the picture;
-- `Game_osd.c`, `.h`, `VKfont2.h`, `Game_font_cyr.h`: the port's panel and its font (the
-  Cyrillic letters: `tools/font_cyrillic.py`);
 - `Game_config.c`, `.h`: the settings file, `<program>.cfg`;
 - `Game_log.c`, `.h`, `Game_state.c`, `Game_vars.h`: the log, the report of a crash, the state;
-- `Game_clib.c`: the WATCOM C library functions a game's
-  `external_procedures.sci` routes to the host (kbhit and getch: `dos/Game_doskbd.c`);
-- `Game_vfs.c`, `.h`: WATCOM stdio over DOS handles, with a write root that
-  can overlay the game directory;
-- `Game_file.c`, `.h`: DOS files as host files or as files of the CD image;
-- `Game_gamedir.c`: the game directory (C:), the write root, the disc (D:), the DOS
-  handle table;
-- `Game_cdrom.c`, `.h`: drive D: from a cue sheet (ISO9660 data track,
-  CDDA or ogg/flac/wav audio tracks) or from a copy of the disc;
+- `Game_android.c`, `.h`: the start on Android (`Game_AndroidSetup`);
+- `llasm/Game-asm.c`: the C side of the call into the recompiled entry point.
+
+### `display/`: the picture
+
+- `Game_retrace.c`, `.h`: the vertical retrace of a renderer without a VGA (DirectDraw, Glide), a
+  clock of its mode's refresh rate, and `<GAME>_FPS=1`.
+
+### `audio/`: sound
+
 - `Game_music.c`, `.h`: MSCDEX audio playback through SDL_mixer;
 - `Game_ail.c`, `.h`: the Miles Sound System (AIL 3.x) without its entry points: digital
   samples on reserved channels of the SDL_mixer device, XMIDI sequences through
@@ -46,7 +45,10 @@ leaves it out with `runtime_skip=` of its `game.cfg`.
 - `Game_opl.c`, `.h`: an OPL2 (emu8950, `extern/emu8950`, built as C by `Game_opl_impl.c` and
   `Game_opl_adpcm_impl.c`) on SDL_mixer's music, with the service routine of the FM driver that
   writes it called on the audio thread at the driver's rate (AIL's 120 Hz), so the music keeps its
-  time whatever the game's frame rate is;
+  time whatever the game's frame rate is.
+
+### `input/`: keys, pads, touch, the gyroscope
+
 - `Game_keys.c`, `.h`: the PC scancode of an SDL key, `<GAME>_AUTO_KEYS`;
 - `Game_pad.c`, `.h`: the host's gamepads (`SDL_GameController`, up to four, plugged in and out
   while the game runs) with the state of XInput: its buttons, two sticks, two triggers, with or
@@ -71,11 +73,28 @@ leaves it out with `runtime_skip=` of its `game.cfg`.
   it under the finger and presses the button, and the turns go on from there. An on-screen button
   with the key `TOUCHGAMEPAD_MOUSE_LEFT` is the mouse's left button; a layout may give it to a
   button while the mod is on (`Game_GyroMod()`; a switch of the mod places the buttons again). A game shows the two items in its panel with `Game_GyroAddItems()` from
-  `GAME_OSD_ITEMS()`;
-- `Game_android.c`, `.h`: the start on Android (`Game_AndroidSetup`);
+  `GAME_OSD_ITEMS()`.
+
+### `ui/`: the port's own screen
+
+- `Game_ui.c`, `.h`: the port's own screen interface over the game's picture: the touch gamepad,
+  one client (the window menu, a dialog) and the on-screen display, drawn after the picture;
+- `Game_osd.c`, `.h`, `VKfont2.h`, `Game_font_cyr.h`: the port's panel and its font (the
+  Cyrillic letters: `tools/font_cyrillic.py`).
+
+### `files/`: the game directory, the disc, the C library
+
+- `Game_clib.c`: the WATCOM C library functions a game's
+  `external_procedures.sci` routes to the host (kbhit and getch: `dos/Game_doskbd.c`);
+- `Game_vfs.c`, `.h`: WATCOM stdio over DOS handles, with a write root that
+  can overlay the game directory;
+- `Game_file.c`, `.h`: DOS files as host files or as files of the CD image;
+- `Game_gamedir.c`: the game directory (C:), the write root, the disc (D:), the DOS
+  handle table;
+- `Game_cdrom.c`, `.h`: drive D: from a cue sheet (ISO9660 data track,
+  CDDA or ogg/flac/wav audio tracks) or from a copy of the disc;
 - `printf_x86.c`, `.h`: the guest's printf family;
-- `virtualfs.c`, `.h`: the tree of the host's files under their DOS names (8.3);
-- `llasm/Game-asm.c`: the C side of the call into the recompiled entry point.
+- `virtualfs.c`, `.h`: the tree of the host's files under their DOS names (8.3).
 
 ## extern
 

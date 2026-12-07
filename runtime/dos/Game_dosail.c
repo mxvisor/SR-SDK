@@ -24,7 +24,7 @@
 
 /* The Miles Sound System (AIL 3.x) a DOS4GW game was linked with: the entry
  * points its external_procedures.sci routes to llasm/ail.llinc, over the
- * SDK's AIL (core/Game_ail.c).
+ * SDK's AIL (core/audio/Game_ail.c).
  *
  * The real AIL talks to a 16-bit real-mode .DIG driver through INT 66h,
  * which nothing here can run; SDL_mixer plays the samples instead.  An

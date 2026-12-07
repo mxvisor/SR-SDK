@@ -28,7 +28,7 @@
 #include <stdint.h>
 
 /* The drivers of the Miles AIL/32 2.x a DOS4GW game was linked with, replaced
- * natively (Game_dosail2.c over core/Game_ail.c).  The game's
+ * natively (Game_dosail2.c over core/audio/Game_ail.c).  The game's
  * external_procedures.sci routes AIL_register_driver and the dispatcher of the
  * driver functions to SR_AIL2_register_driver and SR_AIL2_call_driver
  * (llasm/ail2.llinc, in the DOS runtime's Game-llasm.llasm); they call these. */

@@ -21,7 +21,7 @@
 #  SOFTWARE.
 #
 
-"""Makes runtime/core/Game_font_cyr.h: the Cyrillic letters (U+0410-U+044F, Ё, ё)
+"""Makes runtime/core/ui/Game_font_cyr.h: the Cyrillic letters (U+0410-U+044F, Ё, ё)
 of the port's text font, the OCR-B bitmap of VKfont2.h (38x56, baseline under row
 42, capitals 38 rows high, small letters 29).
 
@@ -32,7 +32,7 @@ others are drawn from a monospaced font of a near stroke, Source Code Pro Regula
 letters to the height of x, at most as wide as OCR-B's widest letter, letters with
 an accent above the cell lowered.
 
-    tools/font_cyrillic.py SourceCodePro-Regular.otf runtime/core/Game_font_cyr.h
+    tools/font_cyrillic.py SourceCodePro-Regular.otf runtime/core/ui/Game_font_cyr.h
 
 Needs Pillow.  The output is committed; run it again only to change the letters.
 """

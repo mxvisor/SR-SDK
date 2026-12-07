@@ -13,7 +13,7 @@
 | `distrib_cd.py` | a distrib copy of a game's disc, the game directory (`game/distrib.cfg`; [below](#the-game-directory)) |
 | `sf2_subset.py` | a SoundFont cut to some presets: the MIDI bank of a game (`soundfont=`) |
 | `game_icon.py` | the port's icon from the game's own (`icon=`) |
-| `font_cyrillic.py` | the Cyrillic letters of the OSD font (`runtime/core/Game_font_cyr.h`) |
+| `font_cyrillic.py` | the Cyrillic letters of the OSD font (`runtime/core/ui/Game_font_cyr.h`) |
 | `android_sdl.sh`, `android_apk.py` | SDL2 and SDL2_mixer for Android, the APK of a game ([below](#android)) |
 | `run_common.sh` | the common part of a game's `run-sdl.sh` / `run-sdl-wine.sh` |
 | `run_orig_common.sh`, `orig_mcicda/` | the common part of `run-orig-dosbox.sh` / `run-orig-wine.sh`, and an MCI CD audio driver for Wine ([below](#running-the-original)) |

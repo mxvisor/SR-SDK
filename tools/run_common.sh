@@ -51,7 +51,7 @@
 #   --headless[=N]     no window: Xvfb of its own, N screenshots (default 4, every
 #                      5 s) in <repo>/build/shots/{sdl,wine}/
 #   --keys=SPEC        headless: keys through $<ENVP>_AUTO_KEYS, SPEC = delay_s:Key[~hold_ms][,...]
-#                      (SR-SDK/runtime/core/Game_keys.c)
+#                      (SR-SDK/runtime/core/input/Game_keys.c)
 #   --target=NAME      a repository of several targets (scons/game.py): the program
 #                      of game-NAME/game.cfg, built with scons target=NAME; a target
 #                      with a disc of its own (game-NAME/distrib.cfg) has its game

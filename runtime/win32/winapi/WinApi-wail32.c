@@ -24,7 +24,7 @@
 
 /* The Miles Sound System for Win32 (WAIL32.DLL, AIL 3.03) for a game with
  * GAME_WINAPI_WAIL32 1 in Game_hooks.h: the stdcall entry points over the
- * SDK's AIL (core/Game_ail.c).  A sample is a WAV image in the guest's memory
+ * SDK's AIL (core/audio/Game_ail.c).  A sample is a WAV image in the guest's memory
  * (AIL_set_sample_file) or raw PCM of a type (AIL_set_sample_address and
  * AIL_set_sample_type); a sequence is XMIDI (AIL_init_sequence).  A game that
  * loads the DLL with LoadLibrary finds the functions with GetProcAddress

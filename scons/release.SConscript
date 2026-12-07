@@ -40,7 +40,7 @@
 # NOTICE.md: the licenses of the code and the font in the programs and the SDL
 # libraries beside them), and build/distrib/data.  There is no launcher script: the program
 # is started as it is, and finds the game beside itself
-# (runtime/core/Game_gamedir.c).
+# (runtime/core/files/Game_gamedir.c).
 #
 # game.cfg keys: program (the binary is <program>-x64, scons/game.py binary_name), dist_name (the archives' name, default
 # program).  The data: game/distrib.cfg (SR-SDK/tools/distrib_cd.py).

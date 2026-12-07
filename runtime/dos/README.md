@@ -34,7 +34,7 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
 | `GAME_RUNTIME_INIT()` / `GAME_RUNTIME_DEINIT()` | the game's own part of the runtime (nonzero: failed). `Game_dosmain.c` makes the DOS world of every game first: conventional memory at its own addresses (`Game_dosmem.h`: the PSP with the command line and its environment at 10000h, the VGA window at A0000h as `Game_FrameBuffer`), the disc and the music; the game's end comes before the world's |
 | `GAME_DOS_ENV` | the variables of the DOS environment, `"NAME=VALUE"` strings separated by commas; WATCOM's startup builds the array of their addresses itself; for a game that starts at its main (`GAME_ENTRY`), which skips that, it is `Game_DosEnviron`, and `instruction_replacements.sci` points the C library's `getenv` at it |
 | `GAME_DOS_SOUNDBLASTER` | the Sound Blaster 2.0 of `Game_dossb.c` (DSP, 8-bit DMA, the IRQ from `SR_CheckTimer`), with `BLASTER=A220 I5 D1 T1` in the environment; `GAME_SB_BASE`, `GAME_SB_IRQ`, `GAME_SB_DMA` change the card. The IRQ handler the game installs has to be translated code: SR finds a handler given to INT 21h AH=25h by itself ([`scons/README.md`](../../scons/README.md#srs-inputs)) |
-| `GAME_DOS_SB_OPL` | with `GAME_DOS_SOUNDBLASTER`: the card's FM chip, at base+8/9 and at the Ad Lib's 388h/389h (the OPL2 of `core/Game_opl.c`, opened at the first write; the status with the chip's two timers), for a driver that plays its music on the card's FM |
+| `GAME_DOS_SB_OPL` | with `GAME_DOS_SOUNDBLASTER`: the card's FM chip, at base+8/9 and at the Ad Lib's 388h/389h (the OPL2 of `core/audio/Game_opl.c`, opened at the first write; the status with the chip's two timers), for a driver that plays its music on the card's FM |
 | `GAME_DOS_REALMODE` | `Game_dosreal.c`: an interpreter of the 8086 (with the 80186's additions) for the 16-bit code a game loads into its DOS memory at run time and calls through a real-mode vector (a sound driver read from a file), which SR cannot translate: DPMI 0201h, an INT that protected mode does not handle, DPMI 0300h, and the card's IRQ the game's handler passes on. Without it those find no real-mode handler, as before |
 | `GAME_DOS_REAL16` | `Game_dos16.c`: the program is a real-mode one (an MZ with 16-bit code, SR's `frontends/mz`), `GAME_DOS_REAL16_EXE` its file in the game directory and `GAME_DOS_REAL16_SEGMENT` the segment SR loaded it at (its `real_mode_load_segment`). The runtime loads and relocates it there, keeps DS, ES and SS for the translated code, the vector table at 0 and the BIOS data at 400h, and turns the DOS functions that take a segment to real mode; the game's `game/llasm/extern.llinc` includes `real16.llinc`. A program in the unreal mode (32-bit addresses beyond the megabyte through a segment loaded while PE was on; `real_mode_unreal = yes` in its `SR.cfg`) needs `GAME_DOS_REAL16_MEMORY` (the guest memory, `0x110000` by default) as large as it reaches, and `GAME_GUEST_LOW_MEMORY()` that holds it; the runtime keeps CR0 and the GDT of `lgdt`, and while PE is on a segment register gets the base of its descriptor; `push sreg` and `mov r, sreg` give the value loaded last (a selector stays after PE goes off) until the runtime sets that register itself (ES of a DOS function, CS of an interrupt), then base >> 4. A far jump or call to a constant selector while PE is on goes to the base of its descriptor: SR reads it from the GDT of `lgdt [m]` (DS from `mov ds, reg` or `push cs`/`pop ds` before it, the GDT's base stored in `[m+2]` as `DS*16 + imm` or an immediate, else the one in the image), when the descriptor is in the image; else, or for another base, `real_mode_selector = SELECTOR, BASE` in `SR.cfg`, which wins. No XMS: the program takes the memory above 1 MiB without asking |
 | `GAME_DOS_NE16` | with `GAME_DOS_REAL16`: the program is a 16-bit protected-mode one, an NE of a DOS extender (Borland RTM, SR's `frontends/ne`). SR loads and relocates it and gives the runtime its descriptors (`seg_real16_ne.llinc`); the runtime puts the segments at their bases above the megabyte, a load of a segment register takes the base of the selector's descriptor (`x86_segment16`), and a far call to an imported module (KERNEL, RTM) goes to the runtime. `GAME_GUEST_LOW_MEMORY()` must hold `GAME_DOS_NE16_MEMORY` (16 MiB by default) |
@@ -45,8 +45,8 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
 | `GAME_DOS_VESA` | the VESA BIOS of `Game_dosvga.c` (INT 10h AH=4Fh, VBE 1.2): the 256-colour modes 100h, 101h, 103h and 105h and the high-colour ones 10Dh, 10Eh (320x200), 110h and 111h (640x480; 5:5:5 and 5:6:5), banked through the window at A0000h (4F05h, no window function), with 4F06h and 4F07h; the blocks of 4F00h and 4F01h at ES:DI of a real-mode call (DPMI 0300h). Without it AH=4Fh fails as before: a game that only probes VESA keeps its VGA modes |
 | `GAME_DOS_DSMI` | `Game_dosdsmi.c`: DSMI's MCP (Otto Chrons' Multi Channel Player 2.6) mixed on the host: the game's `instruction_replacements.sci` puts `call Game_DsmiMcpGetDelta` at MCP's getdelta and `call Game_DsmiMcpPoll microseconds, vars, order` at its poll (CDI entries 38h and 34h; the head of the file says how to find them and MCP's variables); the rest of DSMI (AMP, the CDI, the game's effects) stays the game's |
 | `GAME_LOG_FILE` | Windows: the name of the log file of a program without a console (default `<program>.log`) |
-| `GAME_MIXER_CHANNELS` | `core/Game_audio.c`, the SDL_mixer device of every port (DOS and Win32): its channels (default SDL_mixer's 8) |
-| `GAME_AUDIO_ON_MIXER` | `core/Game_audiostream.c`: 1 plays the PCM streams (the Sound Blaster, DirectSound, a game's own driver) in SDL_mixer's output after its mix, 0 on devices of their own; the default is 1 on Android, where SDL has one playback device, and 0 elsewhere |
+| `GAME_MIXER_CHANNELS` | `core/audio/Game_audio.c`, the SDL_mixer device of every port (DOS and Win32): its channels (default SDL_mixer's 8) |
+| `GAME_AUDIO_ON_MIXER` | `core/audio/Game_audiostream.c`: 1 plays the PCM streams (the Sound Blaster, DirectSound, a game's own driver) in SDL_mixer's output after its mix, 0 on devices of their own; the default is 1 on Android, where SDL has one playback device, and 0 elsewhere |
 | `GAME_DOS_INTERRUPT(number, regs)` | the game's own INT services, tried first (nonzero: served) |
 | `GAME_DOS_REALMODE_INTERRUPT(vector, regs, es)` | DPMI 0300h (a real-mode interrupt) for a vector the shared services do not know, on the copy of the call structure; `es` is the structure's ES (nonzero: served; otherwise INT 10h, 1Ah, 21h and 2Fh go to the shared services and every other vector fails with CF set) |
 | `GAME_DUMP_GUEST_MEMORY()` | called when the game opens its error log: a debug dump |
@@ -96,17 +96,17 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
   `fixup_interpret_as_code.sci` lists it); the game draws its pointer, so the host's is hidden
   over the window once it uses the driver;
 - `Game_doscd.c`, `.h`: MSCDEX on drive D:: the install and drive checks, the table of
-  contents and the audio status (IOCTL input), PLAY/STOP/RESUME AUDIO through `core/Game_music.c`;
+  contents and the audio status (IOCTL input), PLAY/STOP/RESUME AUDIO through `core/audio/Game_music.c`;
 - `Game_dospit.c`, `.h`: PIT channel 0 on the host clock: the reload value and the counter
   of ports 40h/43h, when IRQ 0 is due (`Game_DosPitRun`), the BIOS ticks;
-- `Game_dosail.c`, `.h`: the Miles AIL 3.x a game was linked with, over `core/Game_ail.c`: its
+- `Game_dosail.c`, `.h`: the Miles AIL 3.x a game was linked with, over `core/audio/Game_ail.c`: its
   timer service on the PIT (`Game_AIL_TimerInterrupt` from the game's `GAME_DOS_TIMER_TICK()`),
   the digital driver (`$<GAME>_NOSOUND`) and its samples; the game's `external_procedures.sci`
   routes AIL's entry points to the `SR_AIL_*` of `llasm/ail.llinc`, which its own llasm includes;
 - `Game_dosail2.c`, `.h`: the drivers of the Miles AIL/32 2.x a game was linked with, by the
-  numbers of the driver functions: a digital one (one .VOC at a time, over `core/Game_ail.c`) and
+  numbers of the driver functions: a digital one (one .VOC at a time, over `core/audio/Game_ail.c`) and
   an XMIDI one: the Ad Lib driver of AIL 2.14 (`Game_dosail2fm.c`, `.h`: its interpreter
-  and its synthesizer ported to C, on the OPL2 of `core/Game_opl.c`, with the timbres the
+  and its synthesizer ported to C, on the OPL2 of `core/audio/Game_opl.c`, with the timbres the
   game loads from its `.AD` file), one at a time; the game's `external_procedures.sci`
   routes its `AIL_register_driver` and the dispatcher of the driver functions to
   `SR_AIL2_register_driver` and `SR_AIL2_call_driver` (`llasm/ail2.llinc`, in every DOS game's llasm);
@@ -125,9 +125,9 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
   its `external_procedures.sci`): at `grSstWinOpen` the window and the OpenGL context of
   `core/display/pc.c` go to the game's thread (`Game_Display_Yield`, the window at the mode's
   size until the player resizes it), at `grSstWinClose` they come back, as a 3dfx card took the
-  monitor from the VGA and gave it back; the retrace is `core/Game_retrace.c`'s;
+  monitor from the VGA and gave it back; the retrace is `core/display/Game_retrace.c`'s;
 - `Game_dosjoy.c`, `.h`: the game port (201h) and the BIOS joystick (INT 15h AH=84h) on the host's
-  first gamepad (`core/Game_pad.c`): the left stick and the D-pad are joystick A, the right stick B, the
+  first gamepad (`core/input/Game_pad.c`): the left stick and the D-pad are joystick A, the right stick B, the
   buttons A, B, X, Y the four buttons; without a pad, a port with nothing plugged in;
 - `Game_dos16.c`, `.h`: a real-mode program (`GAME_DOS_REAL16`) or an NE (`GAME_DOS_NE16`): its start, the segment registers and
   the table of its code for the translated code (`x86_dispatch16`, `x86_string16`, `x86_int16`), its

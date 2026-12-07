@@ -48,7 +48,7 @@ turns a guest address into a pointer and back with `GAME_GUEST32_TO_PTR` /
 | `GAME_CD_OPTIONAL` | the game works without its disc: "no CD" is printed only when the CD trace is on |
 | `GAME_DATA_MARKERS` | file names, one of which the game directory holds (`"A.DAT", "B.BAT"`); default: `GAME_MAIN_FILENAME` |
 | `GAME_FLIP_HOOK()` | optional: run before each frame is shown |
-| `GAME_OSD_ITEMS()` | optional: after the settings, registers the game's own items of the port's panel (a switch of a mod say) with `Game_OsdAddItem` (`core/Game_osd.h`). The panel's key (`Display_OSD_Key`, F12) is the port's only key: no item has a key of its own; an item with a key of the settings file is saved there when it is switched (`Game_ConfigSave`). Enter, a click and a touch switch an item to its next value, round; an item of values in an order (sizes) has `step`, and Left/Right go to the smaller/larger value; an item of many values has `count`, `value` and `choose`: Enter, a click, a touch or the pad's A open the list of its values under it. The rows scroll when they do not fit; on a touch screen (Android, a touch device, `SteamDeck` in the environment) a row is about 7 mm high and a tap chooses it when the finger is lifted, a finger drawn up or down scrolls |
+| `GAME_OSD_ITEMS()` | optional: after the settings, registers the game's own items of the port's panel (a switch of a mod say) with `Game_OsdAddItem` (`core/ui/Game_osd.h`). The panel's key (`Display_OSD_Key`, F12) is the port's only key: no item has a key of its own; an item with a key of the settings file is saved there when it is switched (`Game_ConfigSave`). Enter, a click and a touch switch an item to its next value, round; an item of values in an order (sizes) has `step`, and Left/Right go to the smaller/larger value; an item of many values has `count`, `value` and `choose`: Enter, a click, a touch or the pad's A open the list of its values under it. The rows scroll when they do not fit; on a touch screen (Android, a touch device, `SteamDeck` in the environment) a row is about 7 mm high and a tap chooses it when the finger is lifted, a finger drawn up or down scrolls |
 | `GAME_KEYBOARD_BLOCKED()`, `GAME_MOUSE_BLOCKED()` | optional: non-zero while the game reads keys or the mouse by itself |
 
 A DOS game takes more ([`dos/README.md`](dos/README.md#what-a-dos-game-provides)), and so does a
@@ -76,7 +76,7 @@ a console and the report of a crash. A game with its own window has its own `gam
 ## Files and the disc
 
 The game directory, the write root, the disc and the DOS handle table are
-`core/Game_gamedir.c` (`Game_FilesInit`, declared in `Game_vfs.h`); the game
+`core/files/Game_gamedir.c` (`Game_FilesInit`, declared in `Game_vfs.h`); the game
 names its data in `Game_hooks.h` (`GAME_DATA_MARKERS`, `GAME_CD_MARKER`,
 `GAME_CD_CURRENT_DRIVE` for a game that runs from the disc).
 
@@ -89,5 +89,5 @@ and `GAME_ENV("WRITE_ROOT")` to the directories `GameActivity` made.
 ## Keys for unattended runs
 
 `<GAME>_AUTO_KEYS="seconds:Key[~hold_ms],..."` (or `@fifo`) presses keys for unattended runs
-(`core/Game_keys.c`, DOS and DirectInput alike; `run-sdl.sh --keys=`); a game may set
+(`core/input/Game_keys.c`, DOS and DirectInput alike; `run-sdl.sh --keys=`); a game may set
 the default hold with `GAME_AUTO_KEY_HOLD_MS`.

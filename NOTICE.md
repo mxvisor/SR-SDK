@@ -16,7 +16,7 @@ Where a file comes from, its header says:
   notice;
 - third-party code (below) keeps its own header and license.
 
-`runtime/core/VKfont2.h`, a font bitmap without a header, is SR's file, unchanged
+`runtime/core/ui/VKfont2.h`, a font bitmap without a header, is SR's file, unchanged
 (Roman Pauer, MIT).
 
 `LICENSE` names both copyright holders and carries the MIT text.
@@ -78,7 +78,7 @@ freely, subject to the following restrictions:
 `extern/emu8950/` is a git submodule of
 [emu8950](https://github.com/digital-sound-antiques/emu8950), pinned to a
 commit: Mitsutaka Okazaki's Y8950/YM3526/YM3812 emulator, the OPL2 of
-`runtime/core/Game_opl.c`, under the MIT license (the full text is below under
+`runtime/core/audio/Game_opl.c`, under the MIT license (the full text is below under
 "SR's license"), with this copyright line in its `LICENSE`:
 
 ```
@@ -145,7 +145,7 @@ SR-SDK's, MIT.
 
 ## Source Code Pro (the Cyrillic letters of the OSD font)
 
-`runtime/core/Game_font_cyr.h` holds the Cyrillic letters of the port's text
+`runtime/core/ui/Game_font_cyr.h` holds the Cyrillic letters of the port's text
 font, the ones that do not look like Latin letters: bitmaps made by
 `tools/font_cyrillic.py` from Source Code Pro Regular 2.042, fitted to the cell
 of `VKfont2.h`. They are a work derived from the font and stay under its
@@ -272,7 +272,7 @@ SOFTWARE.
 
 ## printf
 
-`runtime/core/printf_x86.c` and `.h` are SR's modified version of
+`runtime/core/files/printf_x86.c` and `.h` are SR's modified version of
 [printf 4.0.0](https://github.com/mpaland/printf):
 
 ```
