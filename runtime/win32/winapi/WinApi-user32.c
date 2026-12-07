@@ -1330,15 +1330,41 @@ void Winapi_PostActivateApp(int active)
     SDL_PushEvent(&ev);
 }
 
-static void translate_key(lpmsg lpMsg, int released, int vkey, int scancode, int repeat)
+/* a key that Windows marks extended (bit 24 of lParam): the arrows and the
+ * block above them, the right Ctrl and Alt, the keypad's Enter and /, NumLock,
+ * Print Screen, the Windows keys; a game may tell an arrow from the keypad's 8
+ * by it (the same scan code) */
+static int sdl_key_extended(SDL_Keycode sym, int vkey)
+{
+    switch (sym)
+    {
+        case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT:
+        case SDLK_INSERT: case SDLK_DELETE: case SDLK_HOME: case SDLK_END:
+        case SDLK_PAGEUP: case SDLK_PAGEDOWN:
+        case SDLK_RCTRL: case SDLK_RALT:
+        case SDLK_KP_ENTER: case SDLK_KP_DIVIDE:
+        case SDLK_NUMLOCKCLEAR: case SDLK_PRINTSCREEN:
+        case SDLK_LGUI: case SDLK_RGUI: case SDLK_APPLICATION:
+            return 1;
+        default:
+            /* W, A, S, D made the arrows (Keys_SwitchWSAD) */
+            return sym < 128 && vkey >= 0x25 && vkey <= 0x28;
+    }
+}
+
+static void translate_key(lpmsg lpMsg, int released, int vkey, int scancode, int extended, int repeat)
 {
     if (getenv(GAME_ENV("DEBUG_INPUT"))) fprintf(stderr, "[message key %s vkey=%d]\n", released ? "up" : "down", vkey);
     lpMsg->message = (released)?WM_KEYUP:WM_KEYDOWN;
     lpMsg->wParam = vkey;
     /* bits 0-15: the repeat count, 1 for every message, as Windows sends them
      * (a game may queue the key that many times); bit 30: the key was down
-     * before; bit 31: released.  Not set: bit 24, the extended keys. */
+     * before; bit 31: released; bit 24: an extended key. */
     lpMsg->lParam = (scancode << 16) | 1;
+    if (extended)
+    {
+        lpMsg->lParam |= 1 << 24;
+    }
     if (released)
     {
         lpMsg->lParam |= (1 << 30) | (1 << 31);
@@ -1833,7 +1859,8 @@ static void translate_event(lpmsg lpMsg, SDL_Event *event, int remove)
                 }
             }
 
-            translate_key(lpMsg, (event->type == SDL_KEYUP)?1:0, vkey, scancode, event->key.repeat);
+            translate_key(lpMsg, (event->type == SDL_KEYUP)?1:0, vkey, scancode,
+                          sdl_key_extended(event->key.keysym.sym, vkey), event->key.repeat);
 
             break;
 
