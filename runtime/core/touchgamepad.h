@@ -66,6 +66,12 @@ int  TouchGamepad_HeldKey(int index, SDL_Keycode *key);
 #define TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON ((SDL_Keycode)-7)
 /* the keyboard is open: every touch is its own, none is the mouse's */
 int  TouchGamepad_KeyboardShown(void);
+/* the buttons on or off (Display_Touch_Buttons=on|off, on by default; the
+ * panel's item Touch buttons, Android only): off, none is drawn or touched, the
+ * keyboard closes, and every finger is the pointer, SDL's mouse.  The desktop
+ * builds: no-ops, Shown is 0. */
+void TouchGamepad_SetShown(int shown);
+int  TouchGamepad_Shown(void);
 /* the buttons of the mouse the on-screen buttons hold: 1 the left one
  * (TOUCHGAMEPAD_MOUSE_LEFT), 2 the right one's (TOUCHGAMEPAD_MOUSE_RIGHT: the
  * touches are the right button), 4 the right one (TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON) */

@@ -78,7 +78,7 @@
 #endif
 /* GAME_WINAPI_TOUCH_GAMEPAD 1: the game draws the on-screen gamepad
  * (touchgamepad.h) over its picture, and the touches are the gamepad's, not
- * the mouse's (default 0) */
+ * the mouse's (default: 1 on Android, scons/game.py; 0 elsewhere) */
 #ifndef GAME_WINAPI_TOUCH_GAMEPAD
 #define GAME_WINAPI_TOUCH_GAMEPAD 0
 #endif

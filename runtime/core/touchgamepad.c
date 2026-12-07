@@ -270,8 +270,17 @@ static int gp_keyboard_wanted = -1;
 static int gp_mouse_eaten;
 
 /* the buttons drawn and touched now */
+/* the buttons are on (Display_Touch_Buttons, the panel's item Touch buttons):
+ * off, there are none, and every finger is the pointer (SDL's mouse) */
+static volatile int gp_shown = 1;
+
 static GPButton *gp_current(int *count)
 {
+    if (!gp_shown)
+    {
+        *count = 0;
+        return gp_buttons;
+    }
     if (gp_keyboard)
     {
         *count = kb_count;
@@ -659,6 +668,7 @@ static int gp_pad_at(int x, int y)
 {
     int i;
 
+    if (!gp_shown) return -1;
     for (i = 0; i < gp_npads; i++)
     {
         if (gp_in_pad(&gp_pad[i], x, y, 0)) return i;
@@ -1009,6 +1019,31 @@ int TouchGamepad_KeyboardShown(void)
     return gp_keyboard;
 }
 
+void TouchGamepad_SetShown(int shown)
+{
+    shown = shown ? 1 : 0;
+    if (shown == gp_shown) return;
+    if (!shown)
+    {
+        /* what is held is let go, the keyboard closes with the buttons */
+        TouchGamepad_ReleaseAll();
+        gp_keyboard = 0;
+        gp_keyboard_wanted = -1;
+        gp_shown = 0;
+        gp_stamp++;
+    }
+    else
+    {
+        gp_shown = 1;
+        TouchGamepad_Relayout();
+    }
+}
+
+int TouchGamepad_Shown(void)
+{
+    return gp_shown;
+}
+
 int TouchGamepad_ButtonAt(float x, float y)
 {
     if (gp_keyboard) return 1;
@@ -1058,6 +1093,16 @@ void TouchGamepad_ReleaseAll(void)
 }
 
 int TouchGamepad_KeyboardShown(void)
+{
+    return 0;
+}
+
+void TouchGamepad_SetShown(int shown)
+{
+    (void)shown;
+}
+
+int TouchGamepad_Shown(void)
 {
     return 0;
 }

@@ -62,7 +62,7 @@ void Glide_OsdItems(void);
 /* GAME_SDK_VERSION, GAME_VERSION: made by scons/game.py from git */
 #include "game_version.h"
 
-#define OSD_ITEMS 16
+#define OSD_ITEMS 24
 /* the values of a list that are shown */
 #define OSD_LIST_MAX 32
 #define MESSAGE_MS 1500
@@ -221,6 +221,22 @@ static const char *cap_item_state(void)
 
 static const Game_OsdItem cap_item = { "Frame cap", NULL, cap_item_press, cap_item_state, "Display_Frame_Cap", NULL, NULL, NULL, NULL };
 
+#if defined(__ANDROID__)
+/* the on-screen buttons of touchgamepad.c (the item Touch buttons, Display_Touch_Buttons) */
+static void touch_item_press(void)
+{
+    TouchGamepad_SetShown(!TouchGamepad_Shown());
+    osd_stamp++;
+}
+
+static const char *touch_item_state(void)
+{
+    return TouchGamepad_Shown() ? "on" : "off";
+}
+
+static const Game_OsdItem touch_item = { "Touch buttons", NULL, touch_item_press, touch_item_state, "Display_Touch_Buttons", NULL, NULL, NULL, NULL };
+#endif
+
 void Game_OsdInit(void)
 {
 #if defined(__ANDROID__)
@@ -233,6 +249,9 @@ void Game_OsdInit(void)
     Game_WindowOsdItems();
     Game_OsdAddItem(&fps_item);
     Game_OsdAddItem(&cap_item);
+#if defined(__ANDROID__)
+    Game_OsdAddItem(&touch_item);
+#endif
 #if (defined(GAME_WINAPI_ADDITIONAL_RESOLUTIONS) && GAME_WINAPI_ADDITIONAL_RESOLUTIONS) || (defined(GAME_WINAPI_WIDESCREEN) && GAME_WINAPI_WIDESCREEN)
     Winapi_DirectDrawOsdItems();
 #endif
@@ -263,6 +282,13 @@ int Game_OsdConfigKey(const char *key, const char *value)
         if (strcasecmp(value, "on") == 0) Game_FrameCap = 1;
         else if (strcasecmp(value, "off") == 0) Game_FrameCap = 0;
         else fprintf(stderr, GAME_NAME ": unknown Display_Frame_Cap: %s\n", value);
+        return 1;
+    }
+    if (strcasecmp(key, "Display_Touch_Buttons") == 0)
+    {
+        if (strcasecmp(value, "on") == 0) TouchGamepad_SetShown(1);
+        else if (strcasecmp(value, "off") == 0) TouchGamepad_SetShown(0);
+        else fprintf(stderr, GAME_NAME ": unknown Display_Touch_Buttons: %s\n", value);
         return 1;
     }
     if (strcasecmp(key, "Display_OSD_Key") != 0) return 0;

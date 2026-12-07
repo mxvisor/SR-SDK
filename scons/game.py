@@ -892,6 +892,11 @@ if want('obj'):
     # .c only: a .c of the runtime finds the runtime's headers beside it first.
     if WINAPI:
         env.Append(CPPDEFINES=['GAME_WINAPI'])
+        # on Android the on-screen gamepad is drawn over the picture and takes
+        # the touches (WinApi-user32.c): a Win32 game's Game_hooks.h may still
+        # say GAME_WINAPI_TOUCH_GAMEPAD 1 (the same), the desktop builds get 0
+        if device == 'arm64-android':
+            env.Append(CPPDEFINES=[('GAME_WINAPI_TOUCH_GAMEPAD', '1')])
     if GLIDE:
         env.Append(CPPDEFINES=['GAME_GLIDE'])
     if WINDIRECT:

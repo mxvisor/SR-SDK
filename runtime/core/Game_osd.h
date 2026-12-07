@@ -39,7 +39,8 @@
  *
  * The items are registered once the settings are read: the runtime's own (the
  * filter of Game_gl.h, the whole screen, FPS: the frames per second in the upper
- * right corner, Display_FPS; Frame cap, Display_Frame_Cap, Game_thread.h), then a game's in GAME_OSD_ITEMS() of
+ * right corner, Display_FPS; Frame cap, Display_Frame_Cap, Game_thread.h; on Android
+ * Touch buttons, Display_Touch_Buttons, touchgamepad.h), then a game's in GAME_OSD_ITEMS() of
  * its Game_hooks.h. */
 
 #if !defined(_GAME_OSD_H_INCLUDED_)
@@ -84,7 +85,7 @@ void Game_OsdToggle(void);
 int Game_OsdOpen(void);
 /* after the settings: the runtime's items, then GAME_OSD_ITEMS() */
 void Game_OsdInit(void);
-/* Display_OSD_Key, Display_FPS and Display_Frame_Cap of the settings file: non-zero if it was one */
+/* Display_OSD_Key, Display_FPS, Display_Frame_Cap and Display_Touch_Buttons of the settings file: non-zero if it was one */
 int Game_OsdConfigKey(const char *key, const char *value);
 /* an SDL event before the game sees it: non-zero if the panel took it */
 int Game_OsdEvent(const SDL_Event *event);

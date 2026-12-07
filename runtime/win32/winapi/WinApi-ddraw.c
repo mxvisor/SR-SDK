@@ -49,7 +49,8 @@
 
 /* GAME_WINAPI_TOUCH_GAMEPAD 1 (WinApi-user32.c): on Android every mode fills a
  * 4:3 display, as on the monitor of the game's time (320x200 is not 4:3 in
- * pixels), and the on-screen gamepad is drawn over the picture (default 0) */
+ * pixels), and the on-screen gamepad is drawn over the picture (default: 1
+ * on Android, scons/game.py) */
 #ifndef GAME_WINAPI_TOUCH_GAMEPAD
 #define GAME_WINAPI_TOUCH_GAMEPAD 0
 #endif
