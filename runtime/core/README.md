@@ -85,7 +85,7 @@ as the root's are, so a file includes them by name.
 ### `files/`: the game directory, the disc, the C library
 
 - `Game_clib.c`: the WATCOM C library functions a game's
-  `external_procedures.sci` routes to the host (kbhit and getch: `dos/Game_doskbd.c`);
+  `external_procedures.sci` routes to the host (kbhit and getch: `dos/input/Game_doskbd.c`);
 - `Game_vfs.c`, `.h`: WATCOM stdio over DOS handles, with a write root that
   can overlay the game directory;
 - `Game_file.c`, `.h`: DOS files as host files or as files of the CD image;

@@ -21,7 +21,7 @@
 ;;  SOFTWARE.
 ;;
 
-;; The Miles AIL 3.x of a DOS4GW game (runtime/dos/Game_dosail.c): the
+;; The Miles AIL 3.x of a DOS4GW game (runtime/dos/audio/Game_dosail.c): the
 ;; procedures its external_procedures.sci routes the entry points to, for the
 ;; game's own llasm to include.  cdecl: arguments on the stack from [esp + 4],
 ;; the caller pops them, the result in eax.  AIL's own wrappers preserve ebx,

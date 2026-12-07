@@ -21,7 +21,7 @@
 ;;  SOFTWARE.
 ;;
 
-;; The drivers of the Miles AIL/32 2.x of a DOS4GW game (runtime/dos/Game_dosail2.c):
+;; The drivers of the Miles AIL/32 2.x of a DOS4GW game (runtime/dos/audio/Game_dosail2.c):
 ;; the two procedures its external_procedures.sci routes AIL_register_driver and
 ;; the dispatcher of the driver functions to.  Both leave every register but eax
 ;; untouched.

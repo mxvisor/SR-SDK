@@ -48,7 +48,7 @@ Writes, under the game repository's game/:
   llasm/extern.llinc           (extern: yes) `define <name> <name>_asm2c` per import
   WinApi-game.c                (stubs: yes) a stub returning 0 for every function
                                that no other game/*.c and not the SDK's
-                               runtime/win32/winapi/WinApi-*.c (the layer and the stubs of the
+                               runtime/win32/winapi/{,*/}WinApi-*.c (the layer and the stubs of the
                                common imports) defines; not written when none is
                                left; refused when the file
                                exists -- it is the game's own code after the first
@@ -127,7 +127,7 @@ else:
 SDK_C = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'runtime', 'win32', 'winapi')
 sdk_protos = {}
 if not NO_WINAPI:
-    for path in glob.glob(os.path.join(SDK_C, 'WinApi-*.c')):
+    for path in glob.glob(os.path.join(SDK_C, 'WinApi-*.c')) + glob.glob(os.path.join(SDK_C, '*', 'WinApi-*.c')):
         for m in re.finditer(r'^\w[\w \*]*?\bCCALL\s+(\w+_c)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*$',
                             open(path, errors='replace').read(), re.M):
             sdk_protos[m.group(1)] = m.group(2)
@@ -231,7 +231,11 @@ if cfg.get('stubs') == 'yes':
         sdk_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..',
                                'runtime', 'win32', 'winapi')
         use_sdk = not NO_WINAPI
-        for path in glob.glob(os.path.join(GAME, '*.c')) + (glob.glob(os.path.join(sdk_dir, '*.c')) if use_sdk else []):
+        # the layer's .c, in its root and its parts (not llasm/)
+        sdk_c = [path for pattern in ('*.c', os.path.join('*', '*.c'))
+                 for path in glob.glob(os.path.join(sdk_dir, pattern))
+                 if os.path.basename(os.path.dirname(path)) != 'llasm']
+        for path in glob.glob(os.path.join(GAME, '*.c')) + (sdk_c if use_sdk else []):
             implemented |= set(re.findall(r'^\w[\w \*]*?\bCCALL\s+(\w+_c)\s*\(',
                                           open(path, errors='replace').read(), re.M))
         todo = [n for n in generated if cname(n[0]) + '_c' not in implemented]

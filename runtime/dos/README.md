@@ -56,6 +56,8 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
 
 ## Files
 
+### The root: the start, the interrupts, the memory, the timer, other programs
+
 - `Game_dosmain.c`: the `main` of a DOS port;
 - `Game_dostimer.c`: `SR_CheckTimer`, the PIT's interrupt and the card's IRQ;
 - `Game_dosrt.c`, `.h`: start and end of a DOS game's runtime, the I/O ports, the
@@ -66,12 +68,6 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
   the stack, so ECX is an argument), the software interrupts every DOS game here shares
   (INT 21h and DPMI as far as a flat game asks them), after the game's `Game_DosInterrupt`;
 - `Game_dosregs.h`: the registers of an interrupt and their 8- and 16-bit parts;
-- `Game_dosvga.c`, `.h`: the VGA DAC (3C7h-3C9h), Input Status #1 (3DAh), the Map Mask and the
-  graphics controller, and mode 12h (640x480, 16 colours, four planes: the VGA window holds the
-  plane the Map Mask addresses, the picture is made of the planes through the attribute palette),
-  and the VESA BIOS of `GAME_DOS_VESA` (VBE 1.2: modes 100h, 101h, 103h, 105h in 256 colours,
-  10Dh, 10Eh, 110h, 111h in 32K and 64K, a frame of 2 MB that the window at A0000h shows 64 KB of, the bank of 4F05h, the line of 4F06h
-  and the display start of 4F07h);
 - `Game_dosmem.c`, `.h`: DOS conventional memory of a DOS4GW game (DPMI blocks, real-mode
   buffers, the PSP) at its own addresses in the low memory of the guest window (zeros below
   the PSP at 10000h, the VGA window at A0000h), and the memory block of a
@@ -83,22 +79,37 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
   of their own, also behind `COMMAND.COM /C` (and its `CD DIR`); a program is found from the current
   directory: by `exe_path_<NAME>=` (two programs of one name in two directories), else by its name;
   their AH=4Ch comes back, AH=4Dh gives the code;
-- `Game_dosfile.c`, `.h`: the file functions of INT 21h (open, create, read, write, seek,
-  close, FindFirst/FindNext, the DTA, the devices CON and NUL) and the current directory of C:
-  (AH=3Bh, 47h; DOS's one for the whole machine): relative paths from it;
-- `Game_doskbd.c`, `.h`: the keyboard: the controller's bytes (port 60h, E0 before a grey
-  key) delivered to the game's INT 9 handler, each key held at least `GAME_DOS_KBD_MIN_HOLD_MS`
-  (a tap again while its press still waits is left out: quick taps do not pile up), the BIOS
-  buffer behind INT 16h, INT 21h 08h/0Bh and WATCOM's kbhit/getch;
-- `Game_dosmouse.c`, `.h`: the Microsoft mouse driver of INT 33h with AH = 0: the host mouse in
-  the 4:3 picture, polled, or the button events and the motion handed to the game's event handler
-  of function 0Ch as an interrupt of the mouse (SR finds no such handler,
-  `fixup_interpret_as_code.sci` lists it); the game draws its pointer, so the host's is hidden
-  over the window once it uses the driver;
-- `Game_doscd.c`, `.h`: MSCDEX on drive D:: the install and drive checks, the table of
-  contents and the audio status (IOCTL input), PLAY/STOP/RESUME AUDIO through `core/audio/Game_music.c`;
 - `Game_dospit.c`, `.h`: PIT channel 0 on the host clock: the reload value and the counter
   of ports 40h/43h, when IRQ 0 is due (`Game_DosPitRun`), the BIOS ticks;
+- `glide/Glide2x-host.c`: the host of the Glide layer (`runtime/core/glide`, `glide=yes`) for a
+  3dfx program (its `glide2x.ovl`, bound by the program itself, routed to the layer's bridges by
+  its `external_procedures.sci`): at `grSstWinOpen` the window and the OpenGL context of
+  `core/display/pc.c` go to the game's thread (`Game_Display_Yield`, the window at the mode's
+  size until the player resizes it), at `grSstWinClose` they come back, as a 3dfx card took the
+  monitor from the VGA and gave it back; the retrace is `core/display/Game_retrace.c`'s;
+- `Game_dos16.c`, `.h`: a real-mode program (`GAME_DOS_REAL16`) or an NE (`GAME_DOS_NE16`): its start, the segment registers and
+  the table of its code for the translated code (`x86_dispatch16`, `x86_string16`, `x86_int16`), its
+  vector table, INT 21h with segments, its DOS memory blocks, the hardware interrupts to its handlers;
+- `Game_dosreal.c`, `.h`: real-mode code in the DOS memory (`GAME_DOS_REALMODE`), on an
+  interpreter of the 8086 and the 80186 of its own: a driver the game loads into a DOS block
+  and calls through a real-mode vector (DPMI 0201h, an INT the protected-mode code does not
+  handle, DPMI 0300h), its handler of the card's IRQ
+  (INT 21h AH=25h of the driver) reached when the game's protected-mode handler passes the IRQ
+  on (`Game_DosHardwareInterrupt` of `Game_dosint.c`), and the ports of the translated code;
+- `llasm/`: the shared llasm of the DOS ports: `Game-llasm.llasm`, the macros and the calls of
+  SR's output, `ail.llinc` and `ail2.llinc` (AIL's entry points), `asm-cpu.c`.
+
+### `display/`: the VGA
+
+- `Game_dosvga.c`, `.h`: the VGA DAC (3C7h-3C9h), Input Status #1 (3DAh), the Map Mask and the
+  graphics controller, and mode 12h (640x480, 16 colours, four planes: the VGA window holds the
+  plane the Map Mask addresses, the picture is made of the planes through the attribute palette),
+  and the VESA BIOS of `GAME_DOS_VESA` (VBE 1.2: modes 100h, 101h, 103h, 105h in 256 colours,
+  10Dh, 10Eh, 110h, 111h in 32K and 64K, a frame of 2 MB that the window at A0000h shows 64 KB of, the bank of 4F05h, the line of 4F06h
+  and the display start of 4F07h).
+
+### `audio/`: the sound drivers and the Sound Blaster
+
 - `Game_dosail.c`, `.h`: the Miles AIL 3.x a game was linked with, over `core/audio/Game_ail.c`: its
   timer service on the PIT (`Game_AIL_TimerInterrupt` from the game's `GAME_DOS_TIMER_TICK()`),
   the digital driver (`$<GAME>_NOSOUND`) and its samples; the game's `external_procedures.sci`
@@ -119,24 +130,27 @@ Besides the hooks of every port ([`../README.md`](../README.md#what-a-game-provi
 - `Game_dossb.c`, `.h`: the Sound Blaster 2.0 of `GAME_DOS_SOUNDBLASTER` (the DSP, the 8-bit
   DMA, the IRQ at the end of a block, the mixer's volume), with the FM chip of `GAME_DOS_SB_OPL`;
   the card plays on the host's clock, as the PIT, and its output keeps a steady margin by the
-  speed it is read at ([`PORTING_DOS.md`](../../PORTING_DOS.md));
-- `glide/Glide2x-host.c`: the host of the Glide layer (`runtime/core/glide`, `glide=yes`) for a
-  3dfx program (its `glide2x.ovl`, bound by the program itself, routed to the layer's bridges by
-  its `external_procedures.sci`): at `grSstWinOpen` the window and the OpenGL context of
-  `core/display/pc.c` go to the game's thread (`Game_Display_Yield`, the window at the mode's
-  size until the player resizes it), at `grSstWinClose` they come back, as a 3dfx card took the
-  monitor from the VGA and gave it back; the retrace is `core/display/Game_retrace.c`'s;
+  speed it is read at ([`PORTING_DOS.md`](../../PORTING_DOS.md)).
+
+### `input/`: keyboard, mouse, joystick
+
+- `Game_doskbd.c`, `.h`: the keyboard: the controller's bytes (port 60h, E0 before a grey
+  key) delivered to the game's INT 9 handler, each key held at least `GAME_DOS_KBD_MIN_HOLD_MS`
+  (a tap again while its press still waits is left out: quick taps do not pile up), the BIOS
+  buffer behind INT 16h, INT 21h 08h/0Bh and WATCOM's kbhit/getch;
+- `Game_dosmouse.c`, `.h`: the Microsoft mouse driver of INT 33h with AH = 0: the host mouse in
+  the 4:3 picture, polled, or the button events and the motion handed to the game's event handler
+  of function 0Ch as an interrupt of the mouse (SR finds no such handler,
+  `fixup_interpret_as_code.sci` lists it); the game draws its pointer, so the host's is hidden
+  over the window once it uses the driver;
 - `Game_dosjoy.c`, `.h`: the game port (201h) and the BIOS joystick (INT 15h AH=84h) on the host's
   first gamepad (`core/input/Game_pad.c`): the left stick and the D-pad are joystick A, the right stick B, the
-  buttons A, B, X, Y the four buttons; without a pad, a port with nothing plugged in;
-- `Game_dos16.c`, `.h`: a real-mode program (`GAME_DOS_REAL16`) or an NE (`GAME_DOS_NE16`): its start, the segment registers and
-  the table of its code for the translated code (`x86_dispatch16`, `x86_string16`, `x86_int16`), its
-  vector table, INT 21h with segments, its DOS memory blocks, the hardware interrupts to its handlers;
-- `Game_dosreal.c`, `.h`: real-mode code in the DOS memory (`GAME_DOS_REALMODE`), on an
-  interpreter of the 8086 and the 80186 of its own: a driver the game loads into a DOS block
-  and calls through a real-mode vector (DPMI 0201h, an INT the protected-mode code does not
-  handle, DPMI 0300h), its handler of the card's IRQ
-  (INT 21h AH=25h of the driver) reached when the game's protected-mode handler passes the IRQ
-  on (`Game_DosHardwareInterrupt` of `Game_dosint.c`), and the ports of the translated code;
-- `llasm/`: the shared llasm of the DOS ports: `Game-llasm.llasm`, the macros and the calls of
-  SR's output, `ail.llinc` and `ail2.llinc` (AIL's entry points), `asm-cpu.c`.
+  buttons A, B, X, Y the four buttons; without a pad, a port with nothing plugged in.
+
+### `files/`: the files of INT 21h, MSCDEX
+
+- `Game_dosfile.c`, `.h`: the file functions of INT 21h (open, create, read, write, seek,
+  close, FindFirst/FindNext, the DTA, the devices CON and NUL) and the current directory of C:
+  (AH=3Bh, 47h; DOS's one for the whole machine): relative paths from it;
+- `Game_doscd.c`, `.h`: MSCDEX on drive D:: the install and drive checks, the table of
+  contents and the audio status (IOCTL input), PLAY/STOP/RESUME AUDIO through `core/audio/Game_music.c`.

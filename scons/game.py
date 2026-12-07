@@ -270,9 +270,10 @@ LLASM_SRC_DIR = os.path.join(GAME_DIR, 'llasm')
 # The shared code: the SDK's runtime (core, then the original's platform from
 # game.cfg) and SR's own llasm-support, used in place rather than copied.
 RUNTIME_CORE = os.path.join(SDK_ROOT, 'runtime', 'core')
-# its parts: sound, the picture, the game directory and the disc, input, the port's
-# own screen (the OSD); their headers are found by name, as those of the core's root
-RUNTIME_CORE_PARTS = ('audio', 'display', 'files', 'input', 'ui')
+# the parts of a runtime directory (the core, dos, win32/winapi), those it has: sound,
+# the picture, the files and the disc, input, the screen interface (the core's OSD,
+# the windows of user32); their headers are found by name, as those of its root
+RUNTIME_PARTS = ('audio', 'display', 'files', 'input', 'ui')
 RUNTIME_DIRS = [RUNTIME_CORE, os.path.join(SDK_ROOT, 'runtime', PLATFORM)]
 # runtime/win32/winapi/ is the Win32 API layer (kernel32, user32, DirectDraw...)
 # of a Windows original that runs on it; a game that does not (winapi=no in
@@ -974,7 +975,9 @@ if want('obj'):
                + [os.path.join(SDK_ROOT, 'extern', 'tsf'), os.path.join(SDK_ROOT, 'extern', 'emu8950')]
                + ([os.path.join(RUNTIME_CORE, 'gl'),
                    os.path.join(RUNTIME_CORE, 'gl', 'glad', 'include')] if GL else [])
-               + [os.path.join(RUNTIME_CORE, part) for part in RUNTIME_CORE_PARTS] + [LLASM_SUPPORT])
+               + [os.path.join(runtime_dir, part) for runtime_dir in RUNTIME_DIRS for part in RUNTIME_PARTS
+                  if os.path.isdir(os.path.join(runtime_dir, part))]
+               + [LLASM_SUPPORT])
 
     VariantDir(obj_game, GAME_DIR, duplicate=0)
 
@@ -994,7 +997,7 @@ if want('obj'):
         obj_runtime = os.path.join(obj_device, 'runtime',
                                    os.path.relpath(runtime_dir, os.path.join(SDK_ROOT, 'runtime')))
         VariantDir(obj_runtime, runtime_dir, duplicate=0)
-        for sub in ('',) + RUNTIME_CORE_PARTS + (('gl',) if GL else ()):
+        for sub in ('',) + RUNTIME_PARTS + (('gl',) if GL else ()):
             for source in sorted(glob.glob(os.path.join(runtime_dir, sub, '*.c'))):
                 name = os.path.join(sub, os.path.basename(source))
                 if (not os.path.exists(os.path.join(GAME_DIR, name))

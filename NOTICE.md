@@ -93,7 +93,7 @@ Copyright (C) 2001-2026 Mitsutaka Okazaki
 
 ## The Audio Interface Library 2
 
-`runtime/dos/Game_dosail2fm.c` is a port to C of `XMIDI.ASM` and `YAMAHA.INC`,
+`runtime/dos/audio/Game_dosail2fm.c` is a port to C of `XMIDI.ASM` and `YAMAHA.INC`,
 the Ad Lib XMIDI driver of the Audio Interface Library 2.14 by John Miles
 (Copyright (C) 1991, 1992 Miles Design, Inc.), whose package says:
 

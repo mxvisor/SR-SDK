@@ -301,7 +301,7 @@ stays in the port is a decision of its own.
   (`mov es, [...]`, `mov ax, [es:ebx+ebx]`), and SR takes every segment as flat, so it mixes silence;
   its clock is the card's DMA position, which the emulation hardly moves. Replace the entries of the
   library's driver table that mix and that tell the time, and keep the rest (the module player, the
-  game's effects) as the game's code. `GAME_DOS_DSMI` (`runtime/dos/Game_dosdsmi.c`) is one such
+  game's effects) as the game's code. `GAME_DOS_DSMI` (`runtime/dos/audio/Game_dosdsmi.c`) is one such
   replacement; its head says how to find the entries and the variables in a new game.
 - A stream that the host plays must never run dry: let the library's clock be the stream's queue
   (how much it lacks to a target latency plus the device's buffers), not the wall clock, and never

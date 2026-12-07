@@ -25,7 +25,7 @@
 /* Replacements for WATCOM C library routines of the original, which the
  * game's external_procedures.sci routes here (the .sci names the addresses,
  * this file does not): printf, sprintf, _nmalloc and _nfree.  kbhit and getch
- * are in runtime/dos/Game_doskbd.c. */
+ * are in runtime/dos/input/Game_doskbd.c. */
 
 #include <stdint.h>
 #include <stdio.h>
