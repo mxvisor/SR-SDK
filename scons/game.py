@@ -766,6 +766,20 @@ def module_pipeline(MODULE, EXT, input_key):
             copy_if_newer(os.path.join(RECOMP_SRC, 'bssborder.csv'), os.path.join(RECOMP_DIR, 'bssborder.csv'))
         for sci in sorted(glob.glob(os.path.join(RECOMP_SRC, 'llasm', '*.sci'))):
             copy_if_newer(sci, os.path.join(RECOMP_DIR, os.path.basename(sci)))
+        # SR reads every .sci file it finds there, so one removed from game/ goes from here too, and
+        # SR runs again (its output goes: the list of its sources is the same as before); kept are
+        # those the SR command below writes itself
+        _sci_written = set()
+        if PLATFORM == 'dos' and ARCH == 'llasm':
+            _sci_written.add('fixup_interpret_as_code.sci')
+        if EXT == '.DLL':
+            _sci_written.add('global_aliases.sci')
+        _sci_game = set(os.path.basename(path) for path in glob.glob(os.path.join(RECOMP_SRC, 'llasm', '*.sci')))
+        for sci in glob.glob(os.path.join(RECOMP_DIR, '*.sci')):
+            if os.path.basename(sci) not in _sci_game | _sci_written:
+                os.remove(sci)
+                if os.path.exists(RECOMP_ASM):
+                    os.remove(RECOMP_ASM)
 
         if not os.path.isdir(RECOMP_DIR):
             os.makedirs(RECOMP_DIR)
