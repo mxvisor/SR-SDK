@@ -1,0 +1,5 @@
+;; extern.llinc of the synthetic real-mode input, as a real-mode game has it:
+;; what the DOS runtime defines (runtime/dos/llasm/extern.llinc) and real16.llinc
+funcv SR_CheckTimer
+include dos.llinc
+include real16.llinc

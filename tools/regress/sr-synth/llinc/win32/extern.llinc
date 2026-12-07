@@ -1,0 +1,2 @@
+;; extern.llinc of the synthetic Win32 inputs: they call no runtime function
+;; of their own (a game has its own extern.llinc instead)

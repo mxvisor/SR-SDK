@@ -87,7 +87,8 @@ extern "C" const uint32_t real16_targets[];
 
 extern "C" {
 /* the bases of the segment registers; of an NE, the selectors in them too
- * (SR's frontends/ne: a load of a segment register is x86_segment16) */
+ * (SR's frontends/ne: a load of a segment register is x86_segment16), and
+ * with real_mode_unreal the values x86_segment_unreal16 loaded */
 uint32_t x86_cs, x86_ds, x86_es, x86_ss, x86_fs, x86_gs;
 uint32_t x86_cs_sel, x86_ds_sel, x86_es_sel, x86_ss_sel, x86_fs_sel, x86_gs_sel;
 }
@@ -117,6 +118,12 @@ extern "C" const char real16_ne_names[];
 /* the guest memory a real-mode program reaches: the megabyte and the 64 KiB
  * above it (FFFF:FFFF) */
 #define REAL_MEMORY_END 0x110000u
+#ifndef GAME_DOS_REAL16_MEMORY
+/* the guest memory of a real-mode program: REAL_MEMORY_END, or more for one in
+ * the unreal mode (SR.cfg real_mode_unreal), which reaches beyond the megabyte
+ * with 32-bit addresses; at most GAME_GUEST_LOW_MEMORY() of Game_hooks.h */
+#define GAME_DOS_REAL16_MEMORY REAL_MEMORY_END
+#endif
 
 #define FLAG_CF 0x0001u
 #define FLAG_PF 0x0004u
@@ -138,7 +145,7 @@ static inline uint8_t *mem(uint32_t linear)
 #ifdef GAME_DOS_NE16
     return (uint8_t *)GAME_GUEST32_TO_PTR(linear);
 #else
-    return (uint8_t *)GAME_GUEST32_TO_PTR(linear & 0x1fffffu);
+    return (uint8_t *)GAME_GUEST32_TO_PTR(linear < GAME_DOS_REAL16_MEMORY ? linear : (linear & 0x1fffffu));
 #endif
 }
 
@@ -283,6 +290,82 @@ extern "C" void CCALL x86_verify16(CPU, uint32_t selector, uint32_t kind)
 }
 #endif
 
+/* The way of a real-mode program to the unreal mode: lgdt, PE on in CR0, a
+ * segment register loaded with a selector (its base from the GDT), PE off;
+ * the base stays until the register is loaded again.  SR translates lgdt,
+ * mov cr0, lmsw and smsw always, a load of a segment register with
+ * real_mode_unreal (SR.cfg) as x86_segment_unreal16.  The limits are not
+ * kept: every segment reaches the 4 GiB (of GAME_DOS_REAL16_MEMORY). */
+extern "C" {
+uint32_t x86_cr0 = 0x10u;
+}
+static uint32_t gdt_base, gdt_limit;
+/* the segment registers x86_segment_unreal16 loaded (a bit each), the value
+ * (in x86_*_sel) and the base of the load; the runtime clears the bit when it
+ * sets a base itself (unreal_forget) */
+static uint32_t * const unreal_selectors[6] = { &x86_es_sel, &x86_cs_sel, &x86_ss_sel, &x86_ds_sel, &x86_fs_sel, &x86_gs_sel };
+static uint32_t unreal_loaded_base[6], unreal_loaded;
+
+/* the runtime set the base of a segment register (0 ES ... 5 GS) itself:
+ * its value is the base >> 4 again, even when the base is the one of the
+ * program's last load */
+static inline void unreal_forget(int segment)
+{
+    unreal_loaded &= ~(1u << segment);
+}
+
+/* lgdt: the limit and the base at linear; a 24-bit base, or with o32 (66) a
+ * 32-bit one */
+extern "C" void CCALL x86_lgdt16(CPU, uint32_t linear, uint32_t o32)
+{
+    uint32_t base;
+
+    (void)cpu;
+    memcpy(&base, mem(linear + 2), 4);
+    gdt_limit = rd16(linear);
+    gdt_base = o32 ? base : (base & 0xffffffu);
+}
+
+/* a load of a segment register (0 ES, 1 CS, 2 SS, 3 DS, 4 FS, 5 GS) with
+ * real_mode_unreal: segment << 4, or while PE is on the base of the
+ * descriptor of the selector in the GDT */
+extern "C" void CCALL x86_segment_unreal16(CPU, uint32_t segment, uint32_t value)
+{
+    static uint32_t * const bases[6] = { &x86_es, &x86_cs, &x86_ss, &x86_ds, &x86_fs, &x86_gs };
+    uint32_t base;
+
+    (void)cpu;
+    segment = segment < 6 ? segment : 3;
+    value &= 0xffffu;
+    if (!(x86_cr0 & 1u)) base = value << 4;
+    else if ((value & ~7u) == 0) base = 0;   /* the null selector */
+    else if ((value & 4u) || (value | 7u) > gdt_limit) {
+        fprintf(stderr, GAME_NAME ": selector %04X is not in the GDT (limit %04X)\n", value, gdt_limit);
+        base = 0;
+    } else {
+        const uint8_t *descriptor = mem(gdt_base + (value & ~7u));
+        base = descriptor[2] | ((uint32_t)descriptor[3] << 8) | ((uint32_t)descriptor[4] << 16) | ((uint32_t)descriptor[7] << 24);
+    }
+    *bases[segment] = base;
+    *unreal_selectors[segment] = value;
+    unreal_loaded_base[segment] = base;
+    unreal_loaded |= 1u << segment;
+}
+
+/* the value of a segment register (0 ES ... 5 GS) with real_mode_unreal: what
+ * the program loaded last (a selector stays in the register when PE goes
+ * off), until the runtime sets the base itself (ES of a DOS function, CS of
+ * an interrupt: unreal_forget), then the base >> 4 */
+extern "C" uint32_t CCALL x86_segment_value16(CPU, uint32_t segment)
+{
+    static uint32_t * const bases[6] = { &x86_es, &x86_cs, &x86_ss, &x86_ds, &x86_fs, &x86_gs };
+
+    (void)cpu;
+    segment = segment < 6 ? segment : 3;
+    if ((unreal_loaded & (1u << segment)) && *bases[segment] == unreal_loaded_base[segment]) return *unreal_selectors[segment];
+    return (*bases[segment] >> 4) & 0xffffu;
+}
+
 static uint16_t pop16(_cpu *cpu)
 {
     const uint16_t value = rd16(x86_ss + (cpu->_esp & 0xffffu));
@@ -369,6 +452,7 @@ extern "C" uint32_t CCALL x86_dispatch16(CPU, uint32_t linear)
             const uint16_t flags = pop16(cpu);
             cpu->_eflags = (cpu->_eflags & ~0x0dd5u) | (flags & 0x0dd5u);
             x86_cs = (uint32_t)cs << 4;
+            unreal_forget(1);
             linear = x86_cs + ip;
             continue;
         }
@@ -474,6 +558,8 @@ static void write_size(int *vga, uint32_t linear, uint32_t value, unsigned int s
 extern "C" void CCALL x86_string16(CPU, uint32_t kind)
 {
     const unsigned int op = kind & 0xfu, size = (kind >> 4) & 0xfu, rep = (kind >> 8) & 0xfu;
+    /* bit 16: the address-size prefix (67): ESI, EDI and ECX instead of SI, DI and CX */
+    const uint32_t amask = (kind & 0x10000u) ? 0xffffffffu : 0xffffu;
     uint32_t source_base;
     const int step = (cpu->_eflags & FLAG_DF) ? -(int)size : (int)size;
     const uint32_t mask = size == 1 ? 0xffu : (size == 2 ? 0xffffu : 0xffffffffu);
@@ -483,12 +569,14 @@ extern "C" void CCALL x86_string16(CPU, uint32_t kind)
     case 1: source_base = x86_es; break;
     case 2: source_base = x86_cs; break;
     case 3: source_base = x86_ss; break;
+    case 4: source_base = x86_fs; break;
+    case 5: source_base = x86_gs; break;
     default: source_base = x86_ds; break;
     }
 
     for (;;) {
-        uint16_t si = (uint16_t)cpu->_esi, di = (uint16_t)cpu->_edi;
-        if (rep != 0 && (cpu->_ecx & 0xffffu) == 0) break;
+        uint32_t si = cpu->_esi & amask, di = cpu->_edi & amask;
+        if (rep != 0 && (cpu->_ecx & amask) == 0) break;
 
         switch (op) {
         case 0: /* movs */
@@ -521,11 +609,11 @@ extern "C" void CCALL x86_string16(CPU, uint32_t kind)
             si += step;
             break;
         }
-        cpu->_esi = (cpu->_esi & 0xffff0000u) | si;
-        cpu->_edi = (cpu->_edi & 0xffff0000u) | di;
+        cpu->_esi = (cpu->_esi & ~amask) | (si & amask);
+        cpu->_edi = (cpu->_edi & ~amask) | (di & amask);
 
         if (rep == 0) break;
-        cpu->_ecx = (cpu->_ecx & 0xffff0000u) | ((cpu->_ecx - 1) & 0xffffu);
+        cpu->_ecx = (cpu->_ecx & ~amask) | ((cpu->_ecx - 1) & amask);
         if (op == 3 || op == 4) {
             if (rep == 1 && !(cpu->_eflags & FLAG_ZF)) break;
             if (rep == 2 && (cpu->_eflags & FLAG_ZF)) break;
@@ -689,8 +777,9 @@ static void run_proc(_cpu *cpu, uint32_t proc)
 
 static int isr_running;
 
-/* the segment registers (bases and selectors), kept around a nested run */
-struct seg_state { uint32_t base[6], selector[6]; };
+/* the segment registers (bases and selectors, and which ones hold a value of
+ * the unreal mode), kept around a nested run */
+struct seg_state { uint32_t base[6], selector[6], unreal_base[6], unreal_loaded; };
 
 static void seg_save(struct seg_state *state)
 {
@@ -698,6 +787,8 @@ static void seg_save(struct seg_state *state)
     state->base[3] = x86_ds; state->base[4] = x86_fs; state->base[5] = x86_gs;
     state->selector[0] = x86_es_sel; state->selector[1] = x86_cs_sel; state->selector[2] = x86_ss_sel;
     state->selector[3] = x86_ds_sel; state->selector[4] = x86_fs_sel; state->selector[5] = x86_gs_sel;
+    memcpy(state->unreal_base, unreal_loaded_base, sizeof(unreal_loaded_base));
+    state->unreal_loaded = unreal_loaded;
 }
 
 static void seg_restore(const struct seg_state *state)
@@ -706,6 +797,8 @@ static void seg_restore(const struct seg_state *state)
     x86_ds = state->base[3]; x86_fs = state->base[4]; x86_gs = state->base[5];
     x86_es_sel = state->selector[0]; x86_cs_sel = state->selector[1]; x86_ss_sel = state->selector[2];
     x86_ds_sel = state->selector[3]; x86_fs_sel = state->selector[4]; x86_gs_sel = state->selector[5];
+    memcpy(unreal_loaded_base, state->unreal_base, sizeof(unreal_loaded_base));
+    unreal_loaded = state->unreal_loaded;
 }
 
 /* the program's handler of a vector: CS gets its segment (its selector), and
@@ -719,6 +812,7 @@ static uint32_t vector_enter(_cpu *cpu, uint8_t vector)
 #else
     (void)cpu;
     x86_cs = (uint32_t)rd16(vector * 4u + 2) << 4;
+    unreal_forget(1);
     return x86_cs + rd16(vector * 4u);
 #endif
 }
@@ -2308,6 +2402,7 @@ static void interrupt16(_cpu *cpu, uint8_t number)
     cpu->_esi = regs.esi; cpu->_edi = regs.edi; cpu->_ebp = regs.ebp;
     cpu->_eflags = (cpu->_eflags & ~(FLAG_CF | FLAG_ZF)) | (regs.eflags & (FLAG_CF | FLAG_ZF));
     x86_es = (uint32_t)es << 4;
+    unreal_forget(0);
 }
 #endif
 
@@ -2361,6 +2456,8 @@ extern "C" void CCALL x86_int16(CPU, uint32_t number)
             run_proc(cpu, proc);
             x86_cs = segments.base[1];
             x86_cs_sel = segments.selector[1];
+            unreal_loaded_base[1] = segments.unreal_base[1];
+            unreal_loaded = (unreal_loaded & ~2u) | (segments.unreal_loaded & 2u);
             return;
         }
         *cpu = saved;
@@ -2486,8 +2583,9 @@ uint32_t Game_Dos16Start(void *cpu_pointer)
     uint8_t *data;
     uint32_t header, image, relocs, count, base = GAME_DOS_REAL16_SEGMENT;
 
-    if (commit_guest_low(REAL_MEMORY_END) != 0) {
-        fprintf(stderr, GAME_NAME ": no guest memory for the real-mode megabyte\n");
+    if (commit_guest_low(GAME_DOS_REAL16_MEMORY) != 0) {
+        fprintf(stderr, GAME_NAME ": no guest memory for the real-mode program (%u KiB; GAME_GUEST_LOW_MEMORY)\n",
+                GAME_DOS_REAL16_MEMORY >> 10);
         return 0;
     }
     file = NULL;
@@ -2532,6 +2630,7 @@ uint32_t Game_Dos16Start(void *cpu_pointer)
     x86_ds = x86_es = DOS_PSP_ADDRESS;
     x86_ss = ((W(0x0e) + base) & 0xffffu) << 4;
     x86_cs = ((W(0x16) + base) & 0xffffu) << 4;
+    unreal_loaded = 0;
     /* the wrapper of the entry (c_start_) takes 4 from esp (run_proc) */
     cpu->_esp = W(0x10) + 4;
     psp_end = TOP_SEGMENT;

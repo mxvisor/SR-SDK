@@ -155,14 +155,20 @@ def compare_float_instr(paramtype, pop, paramvals0, last_reg_write0, last_reg_wr
         index = paramvals0.ivalue
         src2 = get_float_reg_value(top, index, float_stack_top)
 
+    # LLVM numbers the temporaries in the order of the lines
     tmp2 = get_new_temporary_register()
     tmp3 = get_new_temporary_register()
+    tmp5 = get_new_temporary_register()
+    tmp6 = get_new_temporary_register()
     tmp4 = get_new_temporary_register()
     dst = get_new_temporary_register()
 
+    # C0 less, C3 equal, C3 | C2 | C0 unordered (a NaN), as x87_fcom_* of llasm_float.c
     add_output_line(tmp2 + " = fcmp olt double " + src1 + ", " + src2)
     add_output_line(tmp3 + " = fcmp oeq double " + src1 + ", " + src2)
-    add_output_line(tmp4 + " = select i1 " + tmp3 + ", i32 " + str(0x4000) + ", i32 0")
+    add_output_line(tmp5 + " = fcmp uno double " + src1 + ", " + src2)
+    add_output_line(tmp6 + " = select i1 " + tmp5 + ", i32 " + str(0x4500) + ", i32 0")
+    add_output_line(tmp4 + " = select i1 " + tmp3 + ", i32 " + str(0x4000) + ", i32 " + tmp6)
     add_output_line(dst + " = select i1 " + tmp2 + ", i32 " + str(0x0100) + ", i32 " + tmp4)
 
     store_temporary_register_to_reg(dst, "st_sw_cond", last_reg_write0)

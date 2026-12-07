@@ -97,7 +97,9 @@ that SR does not see being set there: most often a callee returns a result in CF
 caller's `jae`/`jnz` reads it after the call. `tools/analysis/sr_llcode.py flags` repeats SR and
 writes `loc_<return point>,0x00,<mask>` lines into `instruction_flags.sci` until SR passes or a
 region it cannot explain. The format is `loc_X,<flags this instruction must compute>,<flags taken as
-known before it>`, the masks of SR's `FL_*` (CF 01h, ZF 08h, all six 3Fh).
+known before it>`, the masks of SR's `FL_*` (CF 01h, ZF 08h, all six 3Fh). The cases of a switch
+(`jmp [table+ecx*4]`, the table in the data or in the code) need no line: SR asks the jump for the
+flags they read, as it does a `jcc` for its target. A jump through a register (`jmp eax`) still does.
 
 **`unknown weak flags on start of region`** are warnings: look at each once (a `pushf`/`popf`
 pair around an `adc`, flags kept for a later instruction) and write down why it is right.
@@ -224,7 +226,11 @@ the range first and the mode after: with the old range kept, its pointer stops h
 
 ## 7. Flags across a `ret`
 
-SR does not carry flags from a `ret` to its caller unless told. A callee that returns its answer in
+In 32-bit code SR carries the flags from the rets of a callee to the return point of a direct call
+(`call loc_X`): it follows the callee's jumps to its rets. A callee that leaves the caller's flags
+as they were on a path (`push ax` / `pop ax` around its work, a `jecxz` to its `ret`) gets them from
+the instructions before the call, so no line is needed on its entry either. What it cannot follow needs lines: an
+indirect call (`call [esi+0x36]`), rets behind a jump table, and 16-bit code. There a callee that returns its answer in
 ZF or CF (`xor dx, dx` / `dec dx` before the `ret`, a `stc`) and a caller that reads it after the
 call (`jnz`) go wrong in silence: the caller sees the flags of some instruction before the call. The
 game runs, but a decision in it is wrong (an object that never lands, a collision that never

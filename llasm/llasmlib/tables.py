@@ -128,6 +128,7 @@ instructions_float_list = [
     "FNSTSW_VOID",
     "FCHS_VOID",
     "FXCH_ST const",
+    "FCMOV_ST reg, const",
     "FILD_INT32 reg/const",
     "FLD_FLOAT reg/const",
     "FLD_ST const",

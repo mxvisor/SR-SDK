@@ -31,7 +31,8 @@ extern x86_es
 extern x86_ss
 extern x86_fs
 extern x86_gs
-; an NE (protected mode, GAME_DOS_NE16): the selectors in them
+; an NE (protected mode, GAME_DOS_NE16): the selectors in them (the unreal
+; mode: the values loaded, of x86_segment_value16)
 extern x86_cs_sel
 extern x86_ds_sel
 extern x86_es_sel
@@ -42,6 +43,7 @@ extern x86_gs_sel
 ; the procedure of the code at a linear address (a return, a far pointer)
 func x86_dispatch16 $, linear
 ; a string instruction: SR_STRING16_* | size << 4 | rep << 8 | segment << 12
+; (0 DS, 1 ES, 2 CS, 3 SS, 4 FS, 5 GS) | the address-size prefix << 16
 funcv x86_string16 $, kind
 ; daa, das, aaa, aas (kind 0-3)
 funcv x86_bcd16 $, kind
@@ -58,6 +60,15 @@ funcv x86_segment16 $, segment, selector
 extern x86_vga16_value
 funcv x86_vga16_read $, linear, size
 funcv x86_vga16_write $, linear, value, size
+; the unreal mode (SR.cfg real_mode_unreal): CR0 (mov cr0, lmsw, smsw); lgdt
+; (o32: a 32-bit base); a load of a segment register (0 ES ... 5 GS) with a
+; value: segment << 4, or while PE is on the base from the GDT
+extern x86_cr0
+funcv x86_lgdt16 $, linear, o32
+funcv x86_segment_unreal16 $, segment, value
+; the value of a segment register with real_mode_unreal (push sreg, mov r, sreg):
+; the selector loaded last while its base stays, else base >> 4
+func x86_segment_value16 $, segment
 ; an NE: verr (kind 0), verw (1): whether the selector is one to read (write)
 ; through, in ZF
 funcv x86_verify16 $, selector, kind

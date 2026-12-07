@@ -57,7 +57,8 @@
 #   fixup_do_not_interpret_as_code.sci   data in code: tables read through a memory operand
 #       (mov dl, [edi+tbl]: always; jmp [reg*4+tbl]: unless it reads as code) and immediates that fail the probe (a structure
 #       of a static library, push offset c_dfDIKeyboard): SR must not decode them
-#   displaced_labels.sci                 the base of a table read with a negated index, named from
+#   displaced_labels.sci                 (SR finds these itself now; kept for a table it does not see)
+#                                        the base of a table read with a negated index, named from
 #       its lowest entry (loc_X,-D); the base of a table indexed from 1, which lies inside
 #       the instruction before the table: SR names it by the label at the end of that
 #       instruction minus the distance (loc_X,D: loc_X is loc_<X+D>-D)

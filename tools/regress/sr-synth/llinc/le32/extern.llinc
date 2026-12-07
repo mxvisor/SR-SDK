@@ -1,0 +1,4 @@
+;; extern.llinc of the synthetic LE input, as a DOS/4G game has it by default
+;; (runtime/dos/llasm/extern.llinc): what the DOS runtime defines
+funcv SR_CheckTimer
+include dos.llinc
