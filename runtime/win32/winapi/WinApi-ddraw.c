@@ -451,6 +451,7 @@ void Winapi_SurfaceToBgra(struct IDirectDrawSurface_c *prim, uint32_t *dst, int 
 static int palette_pending;
 static void palette_show(void);
 static int flip_unshown;          /* the last flip waits for its retrace */
+static int presented_ui_stamp;    /* Game_UiStamp at the last present */
 static SDL_threadID flip_thread;  /* the thread of that flip, the one that shows it */
 
 void Winapi_RetraceStart(double hz)
@@ -523,6 +524,7 @@ static void Present(struct IDirectDraw_c *dd)
 {
     palette_pending = 0;
     flip_unshown = 0;
+    presented_ui_stamp = Game_UiStamp();
     Game_CountFrame();
     /* Direct3D's picture too: WinApi-d3dgl.c draws into the primary's mirror */
     if ((dd->Primary != NULL) && (dd->Window != NULL)) Winapi_D3dGLPresent(dd->Primary, dd->Window);
@@ -2525,8 +2527,19 @@ static void palette_show(void)
     }
 }
 
+/* A game that stopped flipping (a still screen: a menu, an icon page) shows what changed
+ * since its last frame when it looks at its messages or waits: a palette change that came
+ * while it still flipped (a fade that ends right after a flip would stay unshown), and the
+ * screen interface over the picture (a button of the touch gamepad let go). */
+static void still_show(void)
+{
+    if (flip_unshown || (winapi_dd_screen == NULL) || Game_RetraceFlipping()) return;
+    if (palette_pending || (presented_ui_stamp != Game_UiStamp())) Present(winapi_dd_screen);
+}
+
 void Winapi_FlipShow(int wait)
 {
+    still_show();
     if (!flip_unshown || (winapi_dd_screen == NULL) || (SDL_ThreadID() != flip_thread)) return;
     if (Game_RetraceFlipPending())
     {
