@@ -453,6 +453,7 @@ static void palette_show(void);
 static int flip_unshown;          /* the last flip waits for its retrace */
 static int presented_ui_stamp;    /* Game_UiStamp at the last present */
 static SDL_threadID flip_thread;  /* the thread of that flip, the one that shows it */
+static SDL_threadID present_thread;  /* the thread of the last present */
 
 void Winapi_RetraceStart(double hz)
 {
@@ -525,6 +526,7 @@ static void Present(struct IDirectDraw_c *dd)
     palette_pending = 0;
     flip_unshown = 0;
     presented_ui_stamp = Game_UiStamp();
+    present_thread = SDL_ThreadID();
     Game_CountFrame();
     /* Direct3D's picture too: WinApi-d3dgl.c draws into the primary's mirror */
     if ((dd->Primary != NULL) && (dd->Window != NULL)) Winapi_D3dGLPresent(dd->Primary, dd->Window);
@@ -2533,7 +2535,7 @@ static void palette_show(void)
  * screen interface over the picture (a button of the touch gamepad let go). */
 static void still_show(void)
 {
-    if (flip_unshown || (winapi_dd_screen == NULL) || Game_RetraceFlipping()) return;
+    if (flip_unshown || (winapi_dd_screen == NULL) || Game_RetraceFlipping() || (SDL_ThreadID() != present_thread)) return;
     if (palette_pending || (presented_ui_stamp != Game_UiStamp())) Present(winapi_dd_screen);
 }
 
