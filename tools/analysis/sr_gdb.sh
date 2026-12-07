@@ -39,10 +39,11 @@ D=${XDG_CACHE_HOME:-$HOME/.cache}/sr-gdb
 rm -rf "$D"; mkdir -p "$D/run"; cp -r "$SRC" "$D/src"
 cd "$D/src"
 U=$(ls -d udis86-* | head -n 1)
-rm -f *.o "$U"/libudis86/*.o
-for f in *.c "$U"/libudis86/*.c; do gcc -g -O0 -c -DHAVE_STRING_H=1 -I"$U" "$f" -o "${f%.c}.o"; done
-for f in *.cpp; do g++ -g -O0 -c -DHAVE_STRING_H=1 -I"$U" "$f" -o "${f%.cpp}.o"; done
-g++ -o sr.dbg *.o "$U"/libudis86/*.o
+# the sources of its SConstruct: the core, the frontends and udis86
+find . -name '*.o' -delete
+for f in core/*.c frontends/*/*.c "$U"/libudis86/*.c; do gcc -g -O0 -c -DHAVE_STRING_H=1 -I"$U" -Icore "$f" -o "${f%.c}.o"; done
+for f in core/*.cpp; do g++ -g -O0 -c -DHAVE_STRING_H=1 -I"$U" -Icore "$f" -o "${f%.cpp}.o"; done
+g++ -o sr.dbg core/*.o frontends/*/*.o "$U"/libudis86/*.o
 cp "$REPO"/build/recomp/$MODULE/$ARCH/*.sci "$REPO"/build/recomp/$MODULE/$ARCH/SR.cfg "$D/run/" 2>/dev/null || true
 cp "$REPO"/build/recomp/$MODULE/$ARCH/relocations.csv "$D/run/" 2>/dev/null || true
 cd "$D/run"
