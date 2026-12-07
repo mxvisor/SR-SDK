@@ -192,6 +192,13 @@ static uint32_t QueryInterface3D(struct IDirectSoundBuffer_c *lpThis, const void
 
 static void StopPrimaryBuffer(struct IDirectSoundBuffer_c *lpThis);
 
+/* The primary buffer of the device: the DirectSound objects of a program share it,
+ * their mixer and their 3D listener, as on Windows, where a program may make its
+ * primary buffer with one object and its secondary buffers with another.  The
+ * object that made it holds it (PrimaryBuffer); a secondary buffer of a program
+ * that never asks for one gets it made, as DirectSound mixes without it. */
+static struct IDirectSoundBuffer_c *device_primary;
+
 
 static int same_format(struct IDirectSoundBuffer_c *buf1, struct IDirectSoundBuffer_c *buf2)
 {
@@ -1062,10 +1069,12 @@ uint32_t CCALL DirectSoundCreate_c(void *lpGuid, PTR32(struct IDirectSound_c) *p
 }
 
 
-uint32_t CCALL IDirectSound_QueryInterface_c(struct IDirectSound_c */*lpThis*/, void * /*riid*/, PTR32(void)* ppvObj)
+uint32_t CCALL IDirectSound_QueryInterface_c(struct IDirectSound_c *lpThis, void *riid, PTR32(void)* ppvObj)
 {
 #ifdef DEBUG_DSOUND
     eprintf("IDirectSound_QueryInterface: 0x%" PRIxPTR ", 0x%" PRIxPTR ", 0x%" PRIxPTR "\n", (uintptr_t)lpThis, (uintptr_t)riid, (uintptr_t)ppvObj);
+#else
+    (void)lpThis; (void)riid;
 #endif
 
     if (ppvObj == NULL) return E_POINTER;
@@ -1117,6 +1126,7 @@ uint32_t CCALL IDirectSound_Release_c(struct IDirectSound_c *lpThis)
         if (lpThis->PrimaryBuffer != NULL)
         {
             StopPrimaryBuffer(lpThis->PrimaryBuffer);
+            if (device_primary == lpThis->PrimaryBuffer) device_primary = NULL;
             lpThis->PrimaryBuffer = NULL;
         }
         x86_free(lpThis);
@@ -1280,10 +1290,107 @@ static struct IDirectSoundBuffer_c *primary_written(struct IDirectSoundBuffer_c 
 #define WRITTEN_OR_SELF(buffer) do { } while (0)
 #endif
 
-uint32_t CCALL IDirectSound_CreateSoundBuffer_c(struct IDirectSound_c *lpThis, const struct _dsbufferdesc * pcDSBufferDesc, PTR32(struct IDirectSoundBuffer_c)* ppDSBuffer, void * pUnkOuter)
+static uint32_t new_primary(struct IDirectSound_c *ds, uint32_t flags, struct IDirectSoundBuffer_c **out)
 {
     struct IDirectSoundBuffer_c *lpDSB_c;
     SDL_AudioSpec desired, obtained;
+
+    lpDSB_c = (struct IDirectSoundBuffer_c *) x86_malloc(sizeof(struct IDirectSoundBuffer_c));
+
+    if (lpDSB_c == NULL)
+    {
+        return DSERR_OUTOFMEMORY;
+    }
+
+    lpDSB_c->lpVtbl = &IDirectSoundBufferVtbl_asm2c;
+    lpDSB_c->RefCount = 1;
+    lpDSB_c->DirectSound = ds;
+
+    lpDSB_c->primary = 1;
+    lpDSB_c->status = SDL_AUDIO_STOPPED;
+    lpDSB_c->looping = 1;
+
+    lpDSB_c->first = NULL;
+    lpDSB_c->num_channels = 0;
+    lpDSB_c->written = NULL;
+
+    desired.freq = (Audio_SampleRate) ? Audio_SampleRate : 44100;
+    desired.format = AUDIO_S16LSB;
+    desired.channels = 2;
+    desired.samples = (Audio_BufferSize) ? (((Audio_BufferSize + 127) >> 7) << 7) : (256 * (desired.freq / 11025));
+    desired.callback = &fill_audio;
+    desired.userdata = lpDSB_c;
+
+    lpDSB_c->source = Game_AudioSourceOpen(&desired, &obtained, SDL_AUDIO_ALLOW_ANY_CHANGE);
+    if (lpDSB_c->source == NULL)
+    {
+        x86_free(lpDSB_c);
+
+        return DSERR_OUTOFMEMORY;
+    }
+
+    if ((obtained.channels > 2) || ((obtained.size / (obtained.samples * obtained.channels)) > 2))
+    {
+        Game_AudioSourceClose(lpDSB_c->source);
+
+        lpDSB_c->source = Game_AudioSourceOpen(&desired, &obtained, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE
+            #ifdef SDL_AUDIO_ALLOW_SAMPLES_CHANGE
+                | SDL_AUDIO_ALLOW_SAMPLES_CHANGE
+            #endif
+        );
+        if (lpDSB_c->source == NULL)
+        {
+            x86_free(lpDSB_c);
+
+            return DSERR_OUTOFMEMORY;
+        }
+    }
+
+    lpDSB_c->freq = obtained.freq;
+    lpDSB_c->format = obtained.format;
+    lpDSB_c->channels = obtained.channels;
+    lpDSB_c->silence = obtained.silence;
+    lpDSB_c->attenuation = 0;
+    lpDSB_c->pan = 0;
+    lpDSB_c->left_volume = 0x10000;
+    lpDSB_c->right_volume = 0x10000;
+    Init3D(lpDSB_c, flags);
+
+    RecalculateConvFormat(lpDSB_c);
+
+    lpDSB_c->mix_samples = obtained.samples;
+    lpDSB_c->conv_data = (int16_t *) malloc(obtained.samples * 2 * sizeof(int16_t));
+    lpDSB_c->accum_data = (int32_t *) malloc(obtained.samples * 2 * sizeof(int32_t));
+    if ((lpDSB_c->conv_data == NULL) || (lpDSB_c->accum_data == NULL))
+    {
+        if (lpDSB_c->conv_data != NULL) free(lpDSB_c->conv_data);
+        if (lpDSB_c->accum_data != NULL) free(lpDSB_c->accum_data);
+        Game_AudioSourceClose(lpDSB_c->source);
+        lpDSB_c->source = NULL;
+
+        x86_free(lpDSB_c);
+
+        return DSERR_OUTOFMEMORY;
+    }
+
+    ds->PrimaryBuffer = lpDSB_c;
+    device_primary = lpDSB_c;
+    *out = lpDSB_c;
+    return DS_OK;
+}
+
+static struct IDirectSoundBuffer_c *mixer_of(struct IDirectSound_c *ds)
+{
+    struct IDirectSoundBuffer_c *primary;
+
+    if (ds->PrimaryBuffer != NULL) return ds->PrimaryBuffer;
+    if (device_primary != NULL) return device_primary;
+    return (new_primary(ds, DSBCAPS_PRIMARYBUFFER, &primary) == DS_OK) ? primary : NULL;
+}
+
+uint32_t CCALL IDirectSound_CreateSoundBuffer_c(struct IDirectSound_c *lpThis, const struct _dsbufferdesc * pcDSBufferDesc, PTR32(struct IDirectSoundBuffer_c)* ppDSBuffer, void * pUnkOuter)
+{
+    struct IDirectSoundBuffer_c *lpDSB_c;
 
 #ifdef DEBUG_DSOUND
     eprintf("IDirectSound_CreateSoundBuffer: 0x%" PRIxPTR ", 0x%" PRIxPTR ", 0x%" PRIxPTR ", 0x%" PRIxPTR " - ", (uintptr_t)lpThis, (uintptr_t)pcDSBufferDesc, (uintptr_t)ppDSBuffer, (uintptr_t)pUnkOuter);
@@ -1304,105 +1411,28 @@ uint32_t CCALL IDirectSound_CreateSoundBuffer_c(struct IDirectSound_c *lpThis, c
         (pcDSBufferDesc->lpwfxFormat == NULL)
        )
     {
-        if (lpThis->PrimaryBuffer != NULL)
+        /* the device's primary buffer, which another object may have made */
+        if (device_primary != NULL)
         {
+            if (pcDSBufferDesc->dwFlags & DSBCAPS_CTRL3D) device_primary->Iface3D.available = 1;
+            device_primary->RefCount++;
+            *ppDSBuffer = device_primary;
 #ifdef DEBUG_DSOUND
-            eprintf("error\n");
+            eprintf("OK: 0x%" PRIxPTR " (the device's)\n", (uintptr_t)device_primary);
 #endif
-            return DSERR_INVALIDPARAM;
+            return DS_OK;
         }
 
-        lpDSB_c = (struct IDirectSoundBuffer_c *) x86_malloc(sizeof(struct IDirectSoundBuffer_c));
-
-        if (lpDSB_c == NULL)
         {
-#ifdef DEBUG_DSOUND
-            eprintf("error\n");
-#endif
-            return DSERR_OUTOFMEMORY;
-        }
-
-        lpDSB_c->lpVtbl = &IDirectSoundBufferVtbl_asm2c;
-        lpDSB_c->RefCount = 1;
-        lpDSB_c->DirectSound = lpThis;
-
-        lpDSB_c->primary = 1;
-        lpDSB_c->status = SDL_AUDIO_STOPPED;
-        lpDSB_c->looping = 1;
-
-        lpDSB_c->first = NULL;
-        lpDSB_c->num_channels = 0;
-        lpDSB_c->written = NULL;
-
-        desired.freq = (Audio_SampleRate) ? Audio_SampleRate : 44100;
-        desired.format = AUDIO_S16LSB;
-        desired.channels = 2;
-        desired.samples = (Audio_BufferSize) ? (((Audio_BufferSize + 127) >> 7) << 7) : (256 * (desired.freq / 11025));
-        desired.callback = &fill_audio;
-        desired.userdata = lpDSB_c;
-
-        lpDSB_c->source = Game_AudioSourceOpen(&desired, &obtained, SDL_AUDIO_ALLOW_ANY_CHANGE);
-        if (lpDSB_c->source == NULL)
-        {
-            x86_free(lpDSB_c);
-
-#ifdef DEBUG_DSOUND
-            eprintf("SDL error\n");
-#endif
-            return DSERR_OUTOFMEMORY;
-        }
-
-        if ((obtained.channels > 2) || ((obtained.size / (obtained.samples * obtained.channels)) > 2))
-        {
-            Game_AudioSourceClose(lpDSB_c->source);
-
-            lpDSB_c->source = Game_AudioSourceOpen(&desired, &obtained, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE
-                #ifdef SDL_AUDIO_ALLOW_SAMPLES_CHANGE
-                    | SDL_AUDIO_ALLOW_SAMPLES_CHANGE
-                #endif
-            );
-            if (lpDSB_c->source == NULL)
+            uint32_t result = new_primary(lpThis, pcDSBufferDesc->dwFlags, &lpDSB_c);
+            if (result != DS_OK)
             {
-                x86_free(lpDSB_c);
-
 #ifdef DEBUG_DSOUND
-                eprintf("SDL error\n");
+                eprintf("error\n");
 #endif
-                return DSERR_OUTOFMEMORY;
+                return result;
             }
         }
-
-        lpDSB_c->freq = obtained.freq;
-        lpDSB_c->format = obtained.format;
-        lpDSB_c->channels = obtained.channels;
-        lpDSB_c->silence = obtained.silence;
-        lpDSB_c->attenuation = 0;
-        lpDSB_c->pan = 0;
-        lpDSB_c->left_volume = 0x10000;
-        lpDSB_c->right_volume = 0x10000;
-        Init3D(lpDSB_c, pcDSBufferDesc->dwFlags);
-
-        RecalculateConvFormat(lpDSB_c);
-
-        lpDSB_c->mix_samples = obtained.samples;
-        lpDSB_c->conv_data = (int16_t *) malloc(obtained.samples * 2 * sizeof(int16_t));
-        lpDSB_c->accum_data = (int32_t *) malloc(obtained.samples * 2 * sizeof(int32_t));
-        if ((lpDSB_c->conv_data == NULL) || (lpDSB_c->accum_data == NULL))
-        {
-            if (lpDSB_c->conv_data != NULL) free(lpDSB_c->conv_data);
-            if (lpDSB_c->accum_data != NULL) free(lpDSB_c->accum_data);
-            Game_AudioSourceClose(lpDSB_c->source);
-            lpDSB_c->source = NULL;
-
-            x86_free(lpDSB_c);
-
-#ifdef DEBUG_DSOUND
-            eprintf("error\n");
-#endif
-            return DSERR_OUTOFMEMORY;
-        }
-
-        lpThis->PrimaryBuffer = lpDSB_c;
 
         *ppDSBuffer = lpDSB_c;
 
@@ -1478,6 +1508,11 @@ uint32_t CCALL IDirectSound_GetCaps_c(struct IDirectSound_c *lpThis, void * pDSC
     caps[2] = 100;      /* dwMinSecondarySampleRate */
     caps[3] = 100000;   /* dwMaxSecondarySampleRate */
     caps[4] = 1;        /* dwPrimaryBuffers */
+#ifdef GAME_DSOUND_HW_BUFFERS
+    /* the mixing and 3D buffers of a sound card, all free: all, static, streaming
+     * (dwMaxHwMixing*, dwFreeHwMixing*, dwMaxHw3D*, dwFreeHw3D*) */
+    for (int i = 5; i <= 16; i++) caps[i] = GAME_DSOUND_HW_BUFFERS;
+#endif
     return DS_OK;
 }
 
@@ -1587,10 +1622,16 @@ uint32_t CCALL IDirectSound_SetSpeakerConfig_c(struct IDirectSound_c *lpThis, ui
     return (lpThis != NULL) ? DS_OK : DSERR_INVALIDPARAM;
 }
 
-uint32_t CCALL IDirectSound_Initialize_c(struct IDirectSound_c */*lpThis*/, const void * /*pcGuidDevice*/)
+/* an object of CoCreateInstance is initialized by its creator: the default device, the
+ * one there is (the object is the same as DirectSoundCreate's) */
+uint32_t CCALL IDirectSound_Initialize_c(struct IDirectSound_c *lpThis, const void *pcGuidDevice)
 {
-    eprintf("Unsupported method: %s\n", "IDirectSound_Initialize");
-    exit(1);
+#ifdef DEBUG_DSOUND
+    eprintf("IDirectSound_Initialize: 0x%" PRIxPTR ", 0x%" PRIxPTR "\n", (uintptr_t)lpThis, (uintptr_t)pcGuidDevice);
+#else
+    (void)lpThis; (void)pcGuidDevice;
+#endif
+    return DS_OK;
 }
 
 
@@ -1687,6 +1728,8 @@ uint32_t CCALL IDirectSoundBuffer_Release_c(struct IDirectSoundBuffer_c *lpThis)
             }
 #endif
             StopPrimaryBuffer(lpThis);
+            if (device_primary == lpThis) device_primary = NULL;
+            if (lpThis->DirectSound->PrimaryBuffer == lpThis) lpThis->DirectSound->PrimaryBuffer = NULL;
 
             if (lpThis->conv_data != NULL)
             {
@@ -1705,7 +1748,7 @@ uint32_t CCALL IDirectSoundBuffer_Release_c(struct IDirectSoundBuffer_c *lpThis)
             {
                 struct IDirectSoundBuffer_c *PrimaryBuffer;
 
-                PrimaryBuffer = lpThis->DirectSound->PrimaryBuffer;
+                PrimaryBuffer = mixer_of(lpThis->DirectSound);
 
                 Game_AudioSourceLock(PrimaryBuffer->source);
 
@@ -1755,7 +1798,7 @@ uint32_t CCALL IDirectSoundBuffer_GetCaps_c(struct IDirectSoundBuffer_c *lpThis,
 static uint32_t write_cursor(const struct IDirectSoundBuffer_c *lpThis)
 {
 #ifdef GAME_DSOUND_HARDWARE
-    const struct IDirectSoundBuffer_c *primary = lpThis->DirectSound->PrimaryBuffer;
+    const struct IDirectSoundBuffer_c *primary = mixer_of(lpThis->DirectSound);
     uint64_t ahead = 0;
 
     if ((primary != NULL) && (primary->freq > 0))
@@ -1984,7 +2027,7 @@ uint32_t CCALL IDirectSoundBuffer_Play_c(struct IDirectSoundBuffer_c *lpThis, ui
 
     Update3D(lpThis);
 
-    PrimaryBuffer = lpThis->DirectSound->PrimaryBuffer;
+    PrimaryBuffer = mixer_of(lpThis->DirectSound);
 
     Game_AudioSourceLock(PrimaryBuffer->source);
 
@@ -2038,10 +2081,10 @@ uint32_t CCALL IDirectSoundBuffer_SetCurrentPosition_c(struct IDirectSoundBuffer
 
     if (lpThis->status == SDL_AUDIO_PLAYING)
     {
-        Game_AudioSourceLock(lpThis->DirectSound->PrimaryBuffer->source);
+        Game_AudioSourceLock(mixer_of(lpThis->DirectSound)->source);
         if (lpThis->read_offset != dwNewPosition) forget_converted(lpThis);
         lpThis->read_offset = dwNewPosition;
-        Game_AudioSourceUnlock(lpThis->DirectSound->PrimaryBuffer->source);
+        Game_AudioSourceUnlock(mixer_of(lpThis->DirectSound)->source);
     }
     else
     {
@@ -2303,10 +2346,10 @@ uint32_t CCALL IDirectSoundBuffer_SetFrequency_c(struct IDirectSoundBuffer_c *lp
 
     if (lpThis->status == SDL_AUDIO_PLAYING)
     {
-        Game_AudioSourceLock(lpThis->DirectSound->PrimaryBuffer->source);
+        Game_AudioSourceLock(mixer_of(lpThis->DirectSound)->source);
         lpThis->freq = lpThis->base_freq = (int)dwFrequency;
         lpThis->resample_freq = 0;
-        Game_AudioSourceUnlock(lpThis->DirectSound->PrimaryBuffer->source);
+        Game_AudioSourceUnlock(mixer_of(lpThis->DirectSound)->source);
     }
     else
     {
@@ -2351,7 +2394,7 @@ uint32_t CCALL IDirectSoundBuffer_Stop_c(struct IDirectSoundBuffer_c *lpThis)
         return DS_OK;
     }
 
-    PrimaryBuffer = lpThis->DirectSound->PrimaryBuffer;
+    PrimaryBuffer = mixer_of(lpThis->DirectSound);
 
     Game_AudioSourceLock(PrimaryBuffer->source);
 
@@ -2494,10 +2537,10 @@ static void SetDopplerShift(struct IDirectSoundBuffer_c *lpThis, float shift)
     }
     if (freq == lpThis->freq) return;
 
-    Game_AudioSourceLock(lpThis->DirectSound->PrimaryBuffer->source);
+    Game_AudioSourceLock(mixer_of(lpThis->DirectSound)->source);
     lpThis->freq = freq;
     lpThis->resample_freq = 0;
-    Game_AudioSourceUnlock(lpThis->DirectSound->PrimaryBuffer->source);
+    Game_AudioSourceUnlock(mixer_of(lpThis->DirectSound)->source);
 }
 
 static float DopplerSpeed(const float *velocity, const float *relative, float distance, float factor)
@@ -2512,7 +2555,7 @@ static float DopplerSpeed(const float *velocity, const float *relative, float di
 static void Update3D(struct IDirectSoundBuffer_c *lpThis)
 {
     struct IDirectSound3D_c *iface = &(lpThis->Iface3D);
-    struct IDirectSound_c *ds = lpThis->DirectSound;
+    struct IDirectSound_c *ds = mixer_of(lpThis->DirectSound)->DirectSound;   /* the device's listener */
     float relative[3], right[3], distance, right_length, clamped, gain, shift;
     int i;
 

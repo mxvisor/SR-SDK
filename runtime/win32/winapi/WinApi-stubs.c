@@ -573,6 +573,16 @@ uint32_t CCALL GetDlgItemTextA_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t
 }
 #endif
 
+#ifdef STUB_GetEnvironmentVariableA
+/* the variable is not set: 0, the buffer untouched */
+uint32_t CCALL GetEnvironmentVariableA_c(uint32_t a0, uint32_t a1, uint32_t a2)
+{
+    (void)a0; (void)a1; (void)a2;
+    GAME_STUBLOG("GetEnvironmentVariableA");
+    return 0;
+}
+#endif
+
 #ifdef STUB_GetExitCodeProcess
 uint32_t CCALL GetExitCodeProcess_c(uint32_t a0, uint32_t a1)
 {
@@ -616,6 +626,14 @@ uint32_t CCALL GetOverlappedResult_c(uint32_t a0, uint32_t a1, uint32_t a2, uint
     (void)a0; (void)a1; (void)a2; (void)a3;
     GAME_STUBLOG("GetOverlappedResult");
     return 0;
+}
+#endif
+
+#ifdef STUB_GetProcessHeap
+/* a handle that is none of HeapCreate's: HeapAlloc and HeapFree take any */
+uint32_t CCALL GetProcessHeap_c(void)
+{
+    return 0x70010000u;
 }
 #endif
 
@@ -673,6 +691,16 @@ uint32_t CCALL GetSystemPaletteEntries_c(uint32_t a0, uint32_t a1, uint32_t a2, 
 {
     (void)a0; (void)a1; (void)a2; (void)a3;
     GAME_STUBLOG("GetSystemPaletteEntries");
+    return 0;
+}
+#endif
+
+#ifdef STUB_GetTempFileNameA
+/* no temporary file: 0 is the error */
+uint32_t CCALL GetTempFileNameA_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
+{
+    (void)a0; (void)a1; (void)a2; (void)a3;
+    GAME_STUBLOG("GetTempFileNameA");
     return 0;
 }
 #endif
@@ -793,6 +821,13 @@ uint32_t CCALL InterlockedDecrement_c(uint32_t a0)
 }
 #endif
 
+#ifdef STUB_InterlockedExchange
+uint32_t CCALL InterlockedExchange_c(uint32_t a0, uint32_t a1)
+{
+    return __atomic_exchange_n((uint32_t *)GAME_GUEST32_TO_PTR(a0), a1, __ATOMIC_SEQ_CST);
+}
+#endif
+
 #ifdef STUB_InterlockedIncrement
 uint32_t CCALL InterlockedIncrement_c(uint32_t a0)
 {
@@ -806,6 +841,14 @@ uint32_t CCALL InvalidateRgn_c(uint32_t a0, uint32_t a1, uint32_t a2)
     (void)a0; (void)a1; (void)a2;
     GAME_STUBLOG("InvalidateRgn");
     return 0;
+}
+#endif
+
+#ifdef STUB_IsWindow
+/* a window the program made is still there */
+uint32_t CCALL IsWindow_c(uint32_t a0)
+{
+    return (a0 != 0) ? 1 : 0;
 }
 #endif
 
@@ -1380,6 +1423,79 @@ uint32_t CCALL keybd_event_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
     (void)a0; (void)a1; (void)a2; (void)a3;
     GAME_STUBLOG("keybd_event");
     return 0;
+}
+#endif
+
+/* RIFF files of the multimedia I/O: none is opened (mmioOpenA gives NULL), the rest fail */
+#ifdef STUB_mmioAscend
+uint32_t CCALL mmioAscend_c(uint32_t a0, uint32_t a1, uint32_t a2)
+{
+    (void)a0; (void)a1; (void)a2;
+    GAME_STUBLOG("mmioAscend");
+    return 257;
+}
+#endif
+
+#ifdef STUB_mmioClose
+uint32_t CCALL mmioClose_c(uint32_t a0, uint32_t a1)
+{
+    (void)a0; (void)a1;
+    GAME_STUBLOG("mmioClose");
+    return 0;
+}
+#endif
+
+#ifdef STUB_mmioDescend
+uint32_t CCALL mmioDescend_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
+{
+    (void)a0; (void)a1; (void)a2; (void)a3;
+    GAME_STUBLOG("mmioDescend");
+    return 257;
+}
+#endif
+
+#ifdef STUB_mmioGetInfo
+uint32_t CCALL mmioGetInfo_c(uint32_t a0, uint32_t a1, uint32_t a2)
+{
+    (void)a0; (void)a1; (void)a2;
+    GAME_STUBLOG("mmioGetInfo");
+    return 257;
+}
+#endif
+
+#ifdef STUB_mmioOpenA
+uint32_t CCALL mmioOpenA_c(uint32_t a0, uint32_t a1, uint32_t a2)
+{
+    (void)a0; (void)a1; (void)a2;
+    GAME_STUBLOG("mmioOpenA");
+    return 0;
+}
+#endif
+
+#ifdef STUB_mmioRead
+uint32_t CCALL mmioRead_c(uint32_t a0, uint32_t a1, uint32_t a2)
+{
+    (void)a0; (void)a1; (void)a2;
+    GAME_STUBLOG("mmioRead");
+    return 0xFFFFFFFFu;
+}
+#endif
+
+#ifdef STUB_mmioSeek
+uint32_t CCALL mmioSeek_c(uint32_t a0, uint32_t a1, uint32_t a2)
+{
+    (void)a0; (void)a1; (void)a2;
+    GAME_STUBLOG("mmioSeek");
+    return 0xFFFFFFFFu;
+}
+#endif
+
+#ifdef STUB_mmioSetInfo
+uint32_t CCALL mmioSetInfo_c(uint32_t a0, uint32_t a1, uint32_t a2)
+{
+    (void)a0; (void)a1; (void)a2;
+    GAME_STUBLOG("mmioSetInfo");
+    return 257;
 }
 #endif
 

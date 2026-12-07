@@ -40,7 +40,8 @@ exe_path_INTRO=DIR/INTRO.EXE  # dos only, optional: the program of exe_modules= 
 dll_modules=DRV         # win32 only: DLLs of the original recompiled as modules of their own
                         # (game/recomp/<NAME>/, NAME.DLL of the disc): LoadLibrary hands them out,
                         # and the program's imports of them (its import table) link to them, their
-                        # DllMain run before its entry (tools/dll_exports.py)
+                        # DllMain run before its entry (tools/dll_exports.py); a COM server among them
+                        # makes its classes for CoCreateInstance (by its DllGetClassObject)
 variants=default        # recognized versions of the original, by sha256
 input_exe=../path/to/GAME.EXE
 link=separate

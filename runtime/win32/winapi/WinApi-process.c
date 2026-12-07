@@ -46,6 +46,7 @@
 #include "CLIB.h"
 #include "Game_hooks.h"
 #include "WinApi-d3d.h"
+#include "WinApi-dsound.h"
 #include "Game_gl.h"
 #ifdef GAME_GLIDE
 #include "Glide2x.h"
@@ -396,7 +397,9 @@ uint32_t CCALL GetProcAddress_c(uint32_t a0, uint32_t a1)
 
 /* ------------------------------------------------------------------ ole32 */
 
-/* COM is there, but no class is registered: a game falls back to its own code */
+/* COM: the classes are DirectSound and those of the DLLs the build recompiled
+ * (dll_modules=), found as Windows finds an in-process server: by the DLL's
+ * DllGetClassObject; for any other class a game falls back to its own code */
 uint32_t CCALL CoInitialize_c(uint32_t a0)
 {
     (void)a0;
@@ -408,11 +411,73 @@ uint32_t CCALL CoUninitialize_c(void)
     return 0;
 }
 
+static const uint8_t clsid_directsound[16] = {   /* {47D4D946-62E8-11CF-93BC-444553540000} */
+    0x46, 0xD9, 0xD4, 0x47, 0xE8, 0x62, 0xCF, 0x11, 0x93, 0xBC, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00
+};
+static const uint8_t iid_iclassfactory[16] = {   /* {00000001-0000-0000-C000-000000000046} */
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46
+};
+
+#ifdef GAME_DLL_MODULES
+/* the class factory of a recompiled DLL makes the object: S_OK, or the DLL's
+ * error; REGDB_E_CLASSNOTREG when no DLL has the class */
+static uint32_t dll_module_create(uint32_t clsid, uint32_t outer, uint32_t iid, uint32_t ppv)
+{
+    for (size_t i = 0; i < DLL_MODULE_COUNT; i++)
+    {
+        uint32_t get_class = dll_module_proc(&dll_modules[i], "DllGetClassObject");
+        uint32_t *scratch, factory, result;
+        const uint32_t *methods;
+
+        if (get_class == 0) continue;
+        dll_module_load(dll_modules[i].name);
+        /* the interface's IID and the factory's pointer, in the guest's memory */
+        scratch = (uint32_t *)x86_malloc(16 + 4);
+        if (scratch == NULL) return 0x8007000Eu;                    /* E_OUTOFMEMORY */
+        memcpy(scratch, iid_iclassfactory, 16);
+        scratch[4] = 0;
+        {
+            uint32_t args[3] = { clsid, GUEST_ADDR(scratch), GUEST_ADDR(scratch + 4) };
+            result = Winapi_CallGuest(get_class, 3, args);
+        }
+        factory = scratch[4];
+        x86_free(scratch);
+        if (result != 0 || factory == 0) continue;                   /* CLASS_E_CLASSNOTAVAILABLE */
+        /* IClassFactory: QueryInterface, AddRef, Release, CreateInstance */
+        methods = (const uint32_t *)GAME_GUEST32_TO_PTR(*(const uint32_t *)GAME_GUEST32_TO_PTR(factory));
+        {
+            uint32_t args[4] = { factory, outer, iid, ppv };
+            result = Winapi_CallGuest(methods[3], 4, args);
+        }
+        {
+            uint32_t args[1] = { factory };
+            Winapi_CallGuest(methods[2], 1, args);
+        }
+        return result;
+    }
+    return 0x80040154u;                                             /* REGDB_E_CLASSNOTREG */
+}
+#endif
+
 uint32_t CCALL CoCreateInstance_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4)
 {
-    (void)a0; (void)a1; (void)a2; (void)a3;
-    if (a4 != 0) *(uint32_t *)GUEST_MEM(a4) = 0;    /* *ppv */
-    return 0x80040154u;                             /* REGDB_E_CLASSNOTREG */
+    (void)a2;
+    if (a4 == 0) return 0x80004003u;                                /* E_POINTER */
+    *(uint32_t *)GUEST_MEM(a4) = 0;                                 /* *ppv */
+    if (a0 == 0) return 0x80070057u;                                /* E_INVALIDARG */
+    if (memcmp(GUEST_MEM(a0), clsid_directsound, 16) == 0)
+    {
+        /* IDirectSound (or IUnknown: the same object), to be initialized by IDirectSound::Initialize */
+        (void)a3;
+        if (a1 != 0) return 0x80040110u;                            /* CLASS_E_NOAGGREGATION */
+        return DirectSoundCreate_c(NULL, (PTR32(struct IDirectSound_c) *)GUEST_MEM(a4), NULL);
+    }
+#ifdef GAME_DLL_MODULES
+    return dll_module_create(a0, a1, a3, a4);
+#else
+    (void)a1; (void)a3;
+    return 0x80040154u;                                             /* REGDB_E_CLASSNOTREG */
+#endif
 }
 
 /* ------------------------------------------------------------- exceptions */
