@@ -554,7 +554,7 @@ static void write_size(int *vga, uint32_t linear, uint32_t value, unsigned int s
 }
 
 /* kind: SR's SR_STRING16_* | size << 4 | rep << 8 (1 rep/repe, 2 repne) |
- * segment of DS:SI << 12 (0 DS, 1 ES, 2 CS, 3 SS) */
+ * segment of DS:SI << 12 (0 DS, 1 ES, 2 CS, 3 SS, 4 FS, 5 GS) */
 extern "C" void CCALL x86_string16(CPU, uint32_t kind)
 {
     const unsigned int op = kind & 0xfu, size = (kind >> 4) & 0xfu, rep = (kind >> 8) & 0xfu;

@@ -35,7 +35,8 @@
 ; cmpxchg/xadd, shld/shrd and lea of 16 and 8 bits in 32-bit code; rol/ror
 ; of memory, shifts of a word in memory by cl, every rcl/rcr; ficom, ficomp,
 ; fist to a word, fldl2t, fyl2xp1, fincstp, fdecstp, ffree and fnop; flags
-; read at the return point of a call, which the rets of the callee leave.
+; read at the return point of a call, which the rets of the callee leave; ret
+; and retf with the operand size prefix (66 C3, 66 CA).
 
 bits 32
 extern _ExitProcess@4
@@ -242,6 +243,9 @@ l6: mov ecx, [ebp-16]
     setc al
     call rf3
     jnz l2
+    ; rets with the operand size prefix: a word of offset (and of cs) is popped
+    jz ro16a
+    jc ro16b
 l2: push 0
     call [__imp__ExitProcess@4]
 seh1:
@@ -264,6 +268,10 @@ rf2:
 rf3:
     mov edx, 1
     jmp rf1                         ; its rets are those of rf1
+ro16a:
+    o16 ret
+ro16b:
+    o16 retf 4
 
 section .data
 var1: dd 1, 2, 3, 4
