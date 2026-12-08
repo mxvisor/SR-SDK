@@ -109,6 +109,7 @@ static Game_AudioSource *audio_source;
 static SDL_mutex *audio_lock;
 static int audio_samples;
 static uint32_t play_rate;
+static uint32_t out_rate;            /* the output's own rate */
 static volatile int playing;
 static uint32_t play_start;
 static uint32_t play_length;
@@ -266,19 +267,20 @@ static void SDLCALL audio_callback(void *userdata, Uint8 *bytes, int size)
          * speed by hundredths of a percent. */
         const double w = 0.1;
         const double rate = (double)(play_rate != 0 ? play_rate : 1u);
+        const double output = (double)(out_rate != 0 ? out_rate : 1u);
         double error, speed;
         int32_t step, adjust;
 
         out_error += (((int32_t)fifo_count - (int32_t)mark) * 256 - out_error) / 64;
         error = out_error / 256.0;
-        out_drift += error * length / rate;
+        out_drift += error * length / output;
         speed = (2.0 * w * error + w * w * out_drift) / rate;
         if (speed > 0.01 || speed < -0.01) {
-            out_drift -= error * length / rate;     /* no wind-up */
+            out_drift -= error * length / output;   /* no wind-up */
             speed = speed > 0 ? 0.01 : -0.01;
         }
         adjust = (int32_t)(speed * 65536.0);
-        step = 65536 + adjust;
+        step = (int32_t)(rate / output * (1.0 + speed) * 65536.0);
         out_adjust = adjust;
         out_mark = mark;
         for (; index < length; index++) {
@@ -359,20 +361,24 @@ static void audio_open(void)
     if (audio_lock == NULL) audio_lock = SDL_CreateMutex();
     Game_AudioSourceClose(audio_source);
     SDL_zero(want);
-    want.freq = (int)rate;
+    /* the output's rate, the card's samples taken to it here, between two
+     * samples, as DOSBox does (its sb_filter=modern): that softens the top
+     * of the band, where an 8-bit sample's noise is heard as a hiss */
+    want.freq = Game_AudioRate > 0 ? Game_AudioRate : 44100;
     want.format = AUDIO_S16SYS;
     want.channels = 1;
-    want.samples = 128;
+    want.samples = 256;
     want.callback = audio_callback;
-    audio_source = Game_AudioSourceOpen(&want, &have, 0);
+    audio_source = Game_AudioSourceOpen(&want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     if (audio_source == NULL) {
         fprintf(stderr, GAME_NAME ": no Sound Blaster output: %s\n", SDL_GetError());
         return;
     }
     /* on SDL_mixer's device the card's samples go out a mixer buffer at a time */
+    out_rate = (uint32_t)have.freq;
     audio_samples = Game_AudioSourceOnMixer(audio_source)
         ? (int)((uint64_t)Game_AudioBufferSize * rate / (uint32_t)Game_AudioRate)
-        : have.samples;
+        : (int)((uint64_t)have.samples * rate / out_rate);
     play_rate = rate;
     Game_AudioSourcePause(audio_source, 0);
 }

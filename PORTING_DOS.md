@@ -318,6 +318,9 @@ stays in the port is a decision of its own.
   host's and the sound device's clocks: it reads the card's samples a little faster or slower (a PI
   control of its FIFO, 1 % at most), between two samples in 16 bits. Skipping or repeating a whole
   8-bit sample clicks, and a value between two cut back to 8 bits adds noise.
+- The card's output runs at the device's rate, and the callback takes the samples to it by a straight
+  line between two of them, as DOSBox does with `sb_filter=modern`. Left to SDL's resampler, an 8-bit
+  sample keeps its noise at the top of the band, heard as a hiss.
 - Such a driver usually plays its music on the card's FM chip (`out` to base+8/9 or 388h/389h):
   `GAME_DOS_SB_OPL` gives `GAME_DOS_SOUNDBLASTER` that chip. Without it the effects play and the
   music is silent. `$<GAME>_TRACE_PORTS` shows which ports the driver writes.
