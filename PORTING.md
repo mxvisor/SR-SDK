@@ -45,14 +45,21 @@ python3 SR-SDK/tools/port_init.py scan ../game-data/installed \
     --out build/installed-scan
 ```
 
+For an image, the tool extracts the data track and prepares the game files
+with a recognized InstallShield 3, Wise, or InstallShield 5+ CAB payload before
+scanning. The InstallShield 5+ path uses the optional `unshield` command on
+`PATH`; it never runs the original setup program. When no supported installer
+is present, the report states that it scanned the files extracted from the disc.
+An already installed directory can be scanned directly.
+
 The report includes format, architecture, entry address, imports/exports where
 available, hashes and heuristic ranking. A high score is not proof that a file
 is the game: installers, setup tools, drivers and alternate launchers still
 need manual verification. Common driver/support suffixes (`.SYS`, `.VXD`,
 `.DRV`, `.MPD`, `.OCX`, `.CPL`) are counted but left out of the selectable
-candidate list. The `init` command can extract the image, show the
-same report, ask you to select the main executable and confirmed modules, then
-create a new skeleton only after confirmation:
+candidate list. The `init` command prepares the game files, shows the report,
+asks you to select the main executable and confirmed modules, then creates a
+new skeleton only after confirmation:
 
 ```sh
 # From the workspace root; destination and image paths are relative to it.
@@ -61,9 +68,12 @@ python3 SR-SDK/tools/port_init.py init path/to/game-recomp my-game win32 \
     --image ../game-data/game.iso
 ```
 
-For a first port, prefer `init`: its temporary image extraction stays inside
-the staged `-recomp` project and is removed after selection; the persistent
-candidate report is kept in that project's `build/port-probe/`. Use standalone
+For a first port, prefer `init`: temporary image and installer extraction stays
+inside the staged `-recomp` project and is removed after selection; the
+persistent candidate report is kept in that project's `build/port-probe/`.
+Detected installer payloads are added as `unpack=` entries in
+`game/distrib.cfg`, so `build/disc` and `build/distrib/data` can reproduce the
+same prepared files. Use standalone
 `scan` for an existing `-recomp` repository and put `--out` under its `build/`.
 
 For a non-interactive run, pass `--main ID`, each confirmed `--dll NAME=ID`

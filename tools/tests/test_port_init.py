@@ -113,6 +113,27 @@ class PortInitTests(unittest.TestCase):
             with self.assertRaises(port_init.PortInitError):
                 port_init._verify_disc_candidates(project, candidate, [])
 
+    def test_selects_primary_installshield_cab_volume(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'DATA1.CAB').write_bytes(port_init.installshield_cab.MAGIC + b'\0' * 8)
+            (root / 'DATA2.CAB').write_bytes(port_init.installshield_cab.MAGIC + b'\0' * 8)
+            (root / 'SUPPORT.CAB').write_bytes(port_init.installshield_cab.MAGIC + b'\0' * 8)
+
+            self.assertEqual(port_init._find_installers(root), ['DATA1.CAB'])
+
+    def test_installer_extraction_uses_sdk_image_command(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            installer = root / 'DATA1.CAB'
+            installer.write_bytes(port_init.installshield_cab.MAGIC + b'\0' * 8)
+            completed = port_init.subprocess.CompletedProcess([], 0)
+            with mock.patch.object(port_init.subprocess, 'run', return_value=completed) as run:
+                port_init._unpack_installers(root, ['DATA1.CAB'])
+
+            command = run.call_args.args[0]
+            self.assertEqual(command[-3:], ['installer', str(installer), str(root)])
+
     def test_init_creates_confirmed_skeleton_with_verified_hash(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -128,7 +149,7 @@ class PortInitTests(unittest.TestCase):
                 (scan_root / 'GAME.EXE').write_bytes(executable)
                 return out_dir, scan_root
 
-            def create_skeleton(stage, _name, _platform, _image, _main, _env):
+            def create_skeleton(stage, _name, _platform, _image, _main, _env, _installers):
                 game = stage / 'game'
                 game.mkdir()
                 (game / 'game.cfg').write_text(

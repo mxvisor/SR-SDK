@@ -39,13 +39,18 @@ SDK_ROOT = Path(__file__).resolve().parent.parent
 IMAGE_TOOL = SDK_ROOT / 'tools' / 'image' / 'image.py'
 NEW_GAME = SDK_ROOT / 'tools' / 'new_game.sh'
 ANALYSIS = SDK_ROOT / 'tools' / 'analysis'
+IMAGE_TOOLS = SDK_ROOT / 'tools' / 'image'
 sys.path.insert(0, str(ANALYSIS))
+sys.path.insert(0, str(IMAGE_TOOLS))
 
 import exe_image  # noqa: E402
+import installshield  # noqa: E402
+import installshield_cab  # noqa: E402
 import leparse  # noqa: E402
 import neparse  # noqa: E402
 import pe_exports  # noqa: E402
 import pe_imports  # noqa: E402
+import wise  # noqa: E402
 
 IMAGE_EXTENSIONS = {'.bin', '.ccd', '.img', '.iso', '.mdf', '.mds', '.nrg'}
 PE_DLL = 0x2000
@@ -373,16 +378,81 @@ def _prepare_scan(source, out_dir):
         scan_root = source
     elif source.is_file() and source.suffix.lower() in IMAGE_EXTENSIONS:
         out_dir.mkdir(parents=True)
-        scan_root = out_dir / 'disc'
+        scan_root = out_dir / 'prepared'
         cue_dir = out_dir / 'cd'
-        command = [sys.executable, '-I', str(IMAGE_TOOL), 'disc', str(source),
-                   '-o', str(cue_dir), '--extract', str(scan_root)]
-        result = subprocess.run(command, check=False)
-        if result.returncode:
-            raise PortInitError('image unpack failed with exit status %d' % result.returncode)
+        try:
+            command = [sys.executable, '-I', str(IMAGE_TOOL), 'disc', str(source),
+                       '-o', str(cue_dir), '--extract', str(scan_root)]
+            result = subprocess.run(command, check=False)
+            if result.returncode:
+                raise PortInitError('image unpack failed with exit status %d' % result.returncode)
+            installers = _find_installers(scan_root)
+            _unpack_installers(scan_root, installers)
+        except (OSError, PortInitError):
+            shutil.rmtree(out_dir)
+            raise
     else:
         raise PortInitError('input must be a directory or a supported disc image: %s' % source)
     return out_dir, scan_root
+
+
+def _find_installers(root):
+    """Find one game's installer payload, preferring the primary InstallShield CAB."""
+    root = Path(root)
+    files = sorted((path for path in root.rglob('*')
+                    if path.is_file() and not path.is_symlink()),
+                   key=lambda path: path.relative_to(root).as_posix().lower())
+
+    cabinets = [path for path in files if installshield_cab.is_installshield_cab(path)]
+    if cabinets:
+        data1 = [path for path in cabinets if path.name.lower() == 'data1.cab']
+        selected = data1 or cabinets
+        if len(selected) != 1:
+            raise PortInitError('multiple InstallShield cabinets found; cannot choose the primary archive')
+        return [selected[0].relative_to(root).as_posix()]
+
+    wise_setups = []
+    for path in files:
+        if path.suffix.lower() != '.exe' or path.stem.lower() not in ('setup', 'install'):
+            continue
+        try:
+            wise.read(str(path))
+        except (IndexError, OSError, struct.error, ValueError):
+            continue
+        wise_setups.append(path)
+    if wise_setups:
+        if len(wise_setups) != 1:
+            raise PortInitError('multiple Wise installers found; cannot choose the game installer')
+        return [wise_setups[0].relative_to(root).as_posix()]
+
+    archives = []
+    for path in files:
+        if path.suffix.lower() != '.z':
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if installshield.MAGIC in data:
+            archives.append(path.relative_to(root).as_posix())
+    return archives
+
+
+def _unpack_installers(root, installers):
+    for installer in installers:
+        if any(character.isspace() or character == '#' for character in installer):
+            raise PortInitError('installer path cannot be represented in game/distrib.cfg: %s' % installer)
+        command = [sys.executable, '-I', str(IMAGE_TOOL), 'installer',
+                   str(Path(root) / installer), str(root)]
+        result = subprocess.run(command, text=True, capture_output=True, check=False)
+        if result.returncode:
+            if result.stdout:
+                print(result.stdout, file=sys.stderr, end='')
+            if result.stderr:
+                print(result.stderr, file=sys.stderr, end='')
+            raise PortInitError('installer extraction failed for %s (exit status %d)' %
+                                (installer, result.returncode))
+        print('Prepared installer payload: %s' % installer)
 
 
 def command_scan(args):
@@ -390,6 +460,10 @@ def command_scan(args):
     report = scan_directory(scan_root)
     report['source_name'] = Path(args.input).name
     report['scan_root'] = scan_root.relative_to(out_dir).as_posix() if scan_root.is_relative_to(out_dir) else '.'
+    if Path(args.input).is_file():
+        report['unpacked_installers'] = _find_installers(scan_root)
+        if not report['unpacked_installers']:
+            print('No supported installer payload found; scanned the extracted disc files.')
     report_path = Path(args.json).expanduser().resolve() if args.json else out_dir / 'report.json'
     _write_json(report_path, report, args.force)
     _display_report(report, scan_root)
@@ -553,10 +627,12 @@ def _verify_disc_candidates(project, main, modules):
                                 candidate['path'])
 
 
-def _run_new_game(stage, name, platform, image, main, env):
+def _run_new_game(stage, name, platform, image, main, env, installers):
     command = [str(NEW_GAME), str(stage), name, platform,
                '--image', str(image), '--exe', 'disc:' + main['path'],
                '--sdk', str(SDK_ROOT)]
+    for installer in installers:
+        command.extend(['--unpack', installer])
     if env:
         command.extend(['--env', env])
     result = subprocess.run(command, text=True, capture_output=True, check=False)
@@ -589,6 +665,10 @@ def command_init(args):
         probe_dir.mkdir()
         _, scan_root = _prepare_scan(image, probe_dir / 'scan')
         report = scan_directory(scan_root)
+        installers = _find_installers(scan_root)
+        report['unpacked_installers'] = installers
+        if not installers:
+            print('No supported installer payload found; scanned the extracted disc files.')
         _display_report(report, scan_root)
         if not report['candidates']:
             raise PortInitError('no executable candidates were found; no project was created')
@@ -625,7 +705,7 @@ def command_init(args):
                 raise PortInitError('cancelled; no project was created')
 
         shutil.rmtree(probe_dir)
-        _run_new_game(stage, args.name, args.platform, image, main, args.env)
+        _run_new_game(stage, args.name, args.platform, image, main, args.env, installers)
         _verify_disc_candidates(stage, main, modules)
         _write_module_config(stage, args.platform, main, modules)
         report_dir = stage / 'build' / 'port-probe'

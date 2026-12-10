@@ -50,8 +50,9 @@
 # one of these outputs: never the image itself, nor anything through a link
 # (--iso of an .iso image writes nothing). Needs no external program.
 #
-# installer: unpack an InstallShield 3 .z archive (see installshield.py) or a
-# Wise setup program (see wise.py).
+# installer: unpack an InstallShield 3 .z archive (see installshield.py), a
+# Wise setup program (see wise.py), or an InstallShield 5+ cabinet through the
+# optional `unshield` utility.
 #
 # expand: unpack SZDD files (COMPRESS.EXE's LZSS, `*_` installer files such
 # as SETUP.EX_ for SETUP.EXE), each to its original name beside it; with a
@@ -75,6 +76,7 @@ import ccd              # noqa: E402
 import cdimage          # noqa: E402
 import floppy           # noqa: E402
 import installshield    # noqa: E402
+import installshield_cab  # noqa: E402
 import mds              # noqa: E402
 import nrg              # noqa: E402
 import rawbin           # noqa: E402
@@ -123,6 +125,16 @@ def cmd_disc(args):
 
 
 def cmd_installer(args):
+    if installshield_cab.is_installshield_cab(args.z_file):
+        try:
+            if args.list or not args.out:
+                installshield_cab.list_contents(args.z_file)
+            else:
+                installshield_cab.extract(args.z_file, args.out)
+                print('extracted InstallShield cabinet to %s' % args.out)
+        except (OSError, RuntimeError) as error:
+            cdimage.fail(str(error))
+        return 0
     if args.list or not args.out:
         if wise.is_wise(args.z_file):
             wise.list_contents(args.z_file)
@@ -172,7 +184,7 @@ def main():
     disc.add_argument('--iso', action='store_true', help='also write the data track as NAME.iso')
     disc.add_argument('--extract', metavar='DIR', help='also copy the data track files to DIR')
     disc.set_defaults(func=cmd_disc)
-    inst = sub.add_parser('installer', help='unpack an InstallShield 3 .z or a Wise setup program')
+    inst = sub.add_parser('installer', help='unpack InstallShield 3/5+ or Wise installers')
     inst.add_argument('z_file')
     inst.add_argument('out', nargs='?', help='output directory (omit to list)')
     inst.add_argument('-l', '--list', action='store_true')

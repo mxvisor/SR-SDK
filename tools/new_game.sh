@@ -23,7 +23,7 @@
 
 # Start the repository of a new port: the skeleton a game needs before SR can run.
 #
-#   new_game.sh DIR NAME dos|win32 [--exe PATH|disc:NAME] [--image IMAGE] [--sdk URL_OR_PATH] [--env PREFIX]
+#   new_game.sh DIR NAME dos|win32 [--exe PATH|disc:NAME] [--image IMAGE] [--unpack FILE] [--sdk URL_OR_PATH] [--env PREFIX]
 #
 #   DIR     the new repository (created; must be empty or missing)
 #   NAME    the program name, lowercase with dashes: build/bin/<device>/NAME-x64 (game.cfg program=)
@@ -34,6 +34,8 @@
 #   --image the disc image (.iso/.nrg/.mds/.bin/.cue; path relative to DIR, or absolute):
 #           game/distrib.cfg gets image= (its cue sheet is made in build/cd/); the
 #           launchers take the game directory from build/distrib/data (make distrib-data)
+#   --unpack installer archive on the disc; repeatable. The generated distrib.cfg
+#           extracts it into the disc/game directory with tools/image/image.py
 #   --sdk   where SR-SDK comes from (default: the repository this script is in)
 #   --sr    where SR comes from (default: SR of the --sdk repository when that is a directory,
 #           else the URL in SR-SDK/.gitmodules)
@@ -51,12 +53,13 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 
 [ $# -ge 3 ] || { usage; exit 1; }
 DIR="$1"; NAME="$2"; PLATFORM="$3"; shift 3
-EXE=""; IMAGE=""; SDK_URL="$SDK_DIR"; SR_URL=""
+EXE=""; IMAGE=""; SDK_URL="$SDK_DIR"; SR_URL=""; UNPACKS=()
 ENVP="$(printf '%s' "$NAME" | tr -d '-' | tr '[:lower:]' '[:upper:]')"
 while [ $# -gt 0 ]; do
   case "$1" in
     --exe) EXE="$2"; shift ;;
     --image) IMAGE="$2"; shift ;;
+    --unpack) UNPACKS+=("$2"); shift ;;
     --sdk) SDK_URL="$2"; shift ;;
     --sr) SR_URL="$2"; shift ;;
     --env) ENVP="$2"; shift ;;
@@ -97,6 +100,12 @@ image=$REL_IMAGE
 # it copies elsewhere is moved with place=, see distrib_cd.py): add them here
 skip_files=AUTORUN.* SETUP.* INSTALL.*
 EOF
+for unpack in "${UNPACKS[@]}"; do
+  case "$unpack" in
+    /*|*[[:space:]#]*|'') echo "invalid --unpack path: $unpack" >&2; exit 1 ;;
+  esac
+  printf 'unpack=%s\n' "$unpack" >> "$DIR/game/distrib.cfg"
+done
 case "$EXE" in
   disc:*)
     [ -n "$IMAGE" ] || { echo "--exe $EXE needs --image" >&2; exit 1; }

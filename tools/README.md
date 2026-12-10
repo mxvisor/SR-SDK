@@ -33,18 +33,26 @@ python3 SR-SDK/tools/port_init.py scan ../game-data/game.iso --out build/game-sc
 python3 SR-SDK/tools/port_init.py scan ../game-data/installed --out build/installed-scan
 ```
 
-The JSON and terminal report include file hashes, executable formats and
-heuristic candidate scores. Common driver/support suffixes are counted but
-omitted from the selectable list. The score is a sorting aid, not a role
-decision: verify the actual game entry point and confirm every selected module.
-`port_init.py init DIR NAME dos|win32 --image IMAGE` can perform the image
-scan and create the initial project after the main executable and optional
-Win32 DLL/DOS auxiliary EXE selections are confirmed. It refuses to overwrite
-an existing destination. Use `--help` for interactive and non-interactive
-selection syntax. The initializer leaves `targets=`, renderer choices and
-other game-specific configuration for manual review.
+For a disc image, the scan first extracts the data track and prepares its game
+files using a recognized InstallShield 3, Wise, or InstallShield 5+ CAB payload,
+then inventories that prepared tree. InstallShield 5+ requires the `unshield`
+command on `PATH`; the installer is never executed. If no supported installer
+is found, the report says which extracted tree was scanned so you can supply an
+installed directory instead. The JSON and terminal report include file hashes,
+executable formats and heuristic candidate scores. Common driver/support
+suffixes are counted but omitted from the selectable list. The score is a
+sorting aid, not a role decision: verify the actual game entry point and
+confirm every selected module.
 
-`tools/new_game.sh DIR NAME dos|win32 [--exe PATH|disc:NAME] [--image IMAGE]` makes the skeleton of a game
+`port_init.py init DIR NAME dos|win32 --image IMAGE` prepares the game files
+before asking for the main executable and optional Win32 DLL/DOS auxiliary EXE
+selections. It records the installer payload in `game/distrib.cfg`, so
+`build/disc` and `build/distrib/data` can reproduce the prepared tree. It refuses
+to overwrite an existing destination. Use `--help` for interactive and
+non-interactive selection syntax. The initializer leaves `targets=`, renderer
+choices and other game-specific configuration for manual review.
+
+`tools/new_game.sh DIR NAME dos|win32 [--exe PATH|disc:NAME] [--image IMAGE] [--unpack FILE]` makes the skeleton of a game
 repository: `SConstruct`, `Makefile`, `.gitignore`, `game/game.cfg`,
 `game/Game_hooks.h`, `game/recomp/Game-main/default/` (`sha256`, `SR.cfg`), the
 launchers (`run-sdl.sh`, `run-sdl-wine.sh`, `run-orig-dosbox.sh` or
@@ -101,8 +109,11 @@ Alcohol 120% `.mds`/`.mdf` (a cue sheet that points at the `.mdf`), a CloneCD
 `.ccd` (a cue sheet that points at the `.img` beside it, with all its tracks),
 a raw `.bin` or an `.iso`. `--iso` also writes the data track as an ISO, `--extract` copies
 its files. It writes only the files it names, and deletes nothing.
-`image.py installer FILE OUT_DIR` unpacks an InstallShield 3 `.z` installer or
-a Wise setup program (the game directory, `%MAINDIR%`). `image.py floppy OUT_DIR IMAGE...` makes the game
+`image.py installer FILE OUT_DIR` unpacks an InstallShield 3 `.z` installer, a
+Wise setup program (`%MAINDIR%`), or an InstallShield 5+ CAB using the optional
+`unshield` command. CAB extraction does not run `SETUP.EXE`; only extract
+trusted installer media.
+`image.py floppy OUT_DIR IMAGE...` makes the game
 directory from a DOS installer's FAT12 floppies (`floppy=`): their HUF archives, or an F Install archive cut
 into `DISK1`, `DISK2`, ..., or LHA archives (with 7z). The format modules
 (`nrg.py`, `mds.py`, `ccd.py`, `rawbin.py`, `installshield.py`, `wise.py`, `szdd.py`, `fat12.py`, `huf.py`,
