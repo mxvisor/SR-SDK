@@ -27,7 +27,6 @@ The arg count is taken from the `ret N` of the exported function (N/4).
 """
 import struct
 import sys
-import capstone
 
 
 def pe_info(data):
@@ -74,6 +73,8 @@ def exports(data):
 
 
 if __name__ == '__main__':
+    import capstone
+
     path = sys.argv[1]
     data = open(path, 'rb').read()
     imagebase, secs, exps = exports(data)

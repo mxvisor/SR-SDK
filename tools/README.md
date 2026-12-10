@@ -2,6 +2,7 @@
 
 | Tool | What |
 |---|---|
+| `port_init.py` | scan executable candidates in an image/directory and create a confirmed initial skeleton |
 | `new_game.sh` | the skeleton of a new game repository ([below](#starting-a-new-port)) |
 | `sr_run.py` | SR's run of a DOS program, twice when it must (the handlers of INT 21h AH=25h: [`scons/README.md`](../scons/README.md#srs-inputs)) |
 | `compact_source.py` | compacts the data segments of SR's output (stage `gen`) |
@@ -23,6 +24,26 @@
 
 ## Starting a new port
 
+When the correct executable is not yet known, scan the image or installed
+directory before creating a repository:
+
+```sh
+cd path/to/existing-game-recomp
+python3 SR-SDK/tools/port_init.py scan ../game-data/game.iso --out build/game-scan
+python3 SR-SDK/tools/port_init.py scan ../game-data/installed --out build/installed-scan
+```
+
+The JSON and terminal report include file hashes, executable formats and
+heuristic candidate scores. Common driver/support suffixes are counted but
+omitted from the selectable list. The score is a sorting aid, not a role
+decision: verify the actual game entry point and confirm every selected module.
+`port_init.py init DIR NAME dos|win32 --image IMAGE` can perform the image
+scan and create the initial project after the main executable and optional
+Win32 DLL/DOS auxiliary EXE selections are confirmed. It refuses to overwrite
+an existing destination. Use `--help` for interactive and non-interactive
+selection syntax. The initializer leaves `targets=`, renderer choices and
+other game-specific configuration for manual review.
+
 `tools/new_game.sh DIR NAME dos|win32 [--exe PATH|disc:NAME] [--image IMAGE]` makes the skeleton of a game
 repository: `SConstruct`, `Makefile`, `.gitignore`, `game/game.cfg`,
 `game/Game_hooks.h`, `game/recomp/Game-main/default/` (`sha256`, `SR.cfg`), the
@@ -37,8 +58,9 @@ run) and the port writes into `build/run`.
 
 Next come `main.c`, SR's inputs (`SR.cfg`, `*.sci`: [`scons/README.md`](../scons/README.md#srs-inputs))
 and the game's hooks ([`runtime/README.md`](../runtime/README.md#what-a-game-provides)). The
-`TODO` lines of the launchers name what to fill in. [`PORTING_DOS.md`](../PORTING_DOS.md) walks
-through a DOS port: what SR stops at, the crashes of a first run, the flags, the sound, the traps.
+`TODO` lines of the launchers name what to fill in. [`PORTING.md`](../PORTING.md) describes the
+shared end-to-end workflow; [`PORTING_DOS.md`](../PORTING_DOS.md) and
+[`PORTING_WIN32.md`](../PORTING_WIN32.md) cover the corresponding platform-specific work.
 
 ## Running the original
 

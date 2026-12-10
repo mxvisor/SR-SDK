@@ -96,7 +96,8 @@ class NeImage:
     """the parts of an NE file SR and the runtime need"""
 
     def __init__(self, path):
-        d = self.data = open(path, "rb").read()
+        with open(path, "rb") as file:
+            d = self.data = file.read()
         if d[:2] != b"MZ":
             raise ValueError("not an MZ file")
         ne = self.ne = u32(d, 0x3C)

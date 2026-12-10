@@ -1,9 +1,11 @@
 # Porting a DOS game
 
-A walk through a new port of a DOS/4GW (LE) game, from the original's files to a program that plays:
-what to run, what SR stops at and what to do about it, and the traps met so far.
-[Starting a new port](tools/README.md#starting-a-new-port), [SR's inputs](scons/README.md#srs-inputs) and
-what a game provides ([every port](runtime/README.md#what-a-game-provides), [a DOS game](runtime/dos/README.md#what-a-dos-game-provides))
+This is the DOS-specific companion to the [shared porting workflow](PORTING.md).
+It covers DOS/4GW LE, real-mode MZ and NE input, SR analysis, interrupts,
+memory, display, input and sound. For skeleton creation, game data, common
+build stages and release steps, start with [PORTING.md](PORTING.md).
+[SR's inputs](scons/README.md#srs-inputs) and what a game provides
+([every port](runtime/README.md#what-a-game-provides), [a DOS game](runtime/dos/README.md#what-a-dos-game-provides))
 are the reference; the tools are in [`tools/analysis/`](tools/analysis/README.md).
 
 Keep a journal while you port: every step with its command, not only its result, in the game's
@@ -52,6 +54,15 @@ names the SDK's public origin, and the clone's own origin stays the local SDK. T
 - Banners in the code name the libraries the game was linked with (`strings`): a sound library, a
   timer library, a version. Each has its own traps; look at the SDK's runtime for one already done
   (the Miles AIL 2 and 3, DSMI's MCP).
+
+The entry in the DOS header is not always the game's high-level `main`. For a
+real-mode MZ program, `CS:IP` is the initial instruction; for an LE executable,
+the entry is the selected object plus its `EIP`. A bound DOS/4GW file has an
+extender stub before the program's own LE image, so do not treat the outer MZ
+stub as the game. Follow startup code from the actual entry using SR's labels
+and `exe_dis.py`, and identify the game loop or initialization routine from
+its callers and behavior. Use the address and hash of the exact selected image,
+not the first file named `GAME.EXE`.
 
 ## 4. SR's first run: `scons stage=recomp`
 
@@ -127,6 +138,16 @@ SR lists them on stderr (`Self-modifying code: loc_X, bytes ... written`). It ha
 `sub`, `adc`, `sbb`, `and`, `or`, `xor`, `cmp`, `test` and `push` with an immediate of the operand's
 size, `imul r32, r32, imm32`, and a disp32 of any memory operand. Any other written byte stops SR
 (`Error: self-modifying code: SR cannot read byte N of loc_X`) and needs a replacement.
+
+If the modified byte is an opcode or ModRM byte, the program is selecting a
+different instruction or register, not just changing an operand value.
+`self_modifying_code=yes` does not make that choice dynamic in translated
+code. A replacement must model the patcher and the resulting behavior
+explicitly; for a repeated instruction template, replacing the relevant
+sequence or implementing a helper may be clearer and safer than many
+independent byte-level replacements. A successful `stage=recomp` only means
+SR accepted the input: test that the replacement preserves each runtime
+variant's behavior.
 
 A table of patch sites can point into routines SR never decoded. Its entries then show up as
 `daddr` candidates in the middle of instructions (6.); they are operands, not code entries. If no
@@ -348,13 +369,6 @@ device.
 - What a thread of the port opens through its Android looper (the gyroscope's sensor, on the thread
   that pumps the events) is closed by that thread before it ends: `SDL_Quit` later reaches a looper
   that is gone, and the process aborts on the way out.
-
-## 12. Changes to SR and the SDK
-
-Make them in the root `SR-SDK/` (and its `SR/`), not in the game's copy; while you only try them, a
-diff of the copy (`git -C SR-SDK diff`, `git -C SR-SDK/SR diff`) kept in `research/` is the record.
-Before a commit: `SR-SDK/tools/regress/run_all.sh` (SR's output of its reference games must stay the
-same, every port must still build and start), then every game's SDK copy is moved to the commit.
 
 ## Traps, in short
 

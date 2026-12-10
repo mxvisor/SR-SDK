@@ -1,5 +1,8 @@
 # runtime/win32: what a port of a Windows original runs on
 
+For the end-to-end PE porting workflow, see
+[`PORTING_WIN32.md`](../../PORTING_WIN32.md).
+
 | Path | What |
 |---|---|
 | `platform.h`, `X86_FS_mem.c`, `llasm/` | what every port of a Windows original needs: the guest's `fs:` (the TIB), the CPU glue (`asm-cpu.c`) |

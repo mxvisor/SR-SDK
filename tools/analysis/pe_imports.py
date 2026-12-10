@@ -65,7 +65,8 @@ def cstr(data, off):
 
 
 def imports(path):
-    data = open(path, 'rb').read()
+    with open(path, 'rb') as file:
+        data = file.read()
     pe, imagebase, dirs, secs = sections(data)
     imp_rva, imp_size = dirs[1]
     off = rva2off(secs, imp_rva)

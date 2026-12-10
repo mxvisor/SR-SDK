@@ -141,8 +141,9 @@ SR's `llasm` that is developed here.
 | `extern/` | submodules: [TinySoundFont](https://github.com/schellingb/TinySoundFont) (MIDI), [emu8950](https://github.com/digital-sound-antiques/emu8950) (OPL2) | [`runtime/core/README.md`](runtime/core/README.md#extern) |
 | `skeleton/` | a starting point for a new game repository -- to come | |
 
-[`PORTING_DOS.md`](PORTING_DOS.md) walks through a DOS port: what SR stops at, the crashes
-of a first run, the flags, the sound, the traps.
+[`PORTING.md`](PORTING.md) walks through the full porting process; its
+[DOS](PORTING_DOS.md) and [Win32](PORTING_WIN32.md) companions cover
+platform-specific analysis, runtime integration and debugging.
 
 ## License
 

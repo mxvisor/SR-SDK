@@ -42,7 +42,8 @@ from exe_image import le_offset
 
 def le_data(path):
     """the bytes of the executable from the MZ its LE belongs to"""
-    data = open(path, "rb").read()
+    with open(path, "rb") as file:
+        data = file.read()
     return data[le_offset(data) or 0:]
 
 

@@ -1,5 +1,8 @@
 # scons: the build of one game
 
+For the complete game-port workflow, see [`PORTING.md`](../PORTING.md) and its
+[DOS](../PORTING_DOS.md) and [Win32](../PORTING_WIN32.md) platform guides.
+
 `scons/game.py` is the whole build of one game, as one SCons graph; a game repository's
 `SConstruct` is one line, `SConscript('SR-SDK/scons/game.py')`, and its `Makefile` is
 `include SR-SDK/scons/game.mk`. `scons/game.py` never names a game.
