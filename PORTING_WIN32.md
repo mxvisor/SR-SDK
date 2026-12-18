@@ -416,11 +416,9 @@ Useful focused diagnostics include:
   its output goes to the game's stderr). With pointer-offset builds, stack
   return values are not necessarily original-image VAs; use symbols and the
   callback/code-pointer distinction above before interpreting them.
-- `LLASM_SYMBOLS=1` with a rebuild of the affected bitcode and object files.
-  SCons does not treat this environment variable as a normal build input, so
-  merely rerunning the build can leave stale symbol settings. When searching
-  `nm` output, match `loc_<hex>` as a whole token to avoid false matches inside
-  names such as `lloc_*`.
+- `LLASM_SYMBOLS=1` (part of the llasm action: turning it on or off rebuilds
+  the bitcode and object files). When searching `nm` output, match `loc_<hex>`
+  as a whole token to avoid false matches inside names such as `lloc_*`.
 - For allocator or `VirtualAlloc` failures, record requested base, size,
   allocation flags, returned base, alignment and subsequent commit addresses.
   Compare those values with the guest's checks and memory accesses; regard a

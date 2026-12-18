@@ -71,7 +71,12 @@ SourceFileScanner.add_scanner('.llasm', llasmscan)
 # bitcode in SCons's database (build/.sconsign, one for all devices) and skips it.
 # pipefail: a failing llasm must stop the build and leave no bitcode behind
 # (the $rc is escaped for SCons, which would take it for one of its own variables)
-bld_ir = Builder(action = "bash -o pipefail -c '" + llasm_tool + " $SOURCE -O $LLASMFLAGS | opt -O3 -o $TARGET || { rc=$?; rm -f $TARGET; exit $$rc; }'",
+# LLASM_SYMBOLS=1: the procedures keep their names in the object (nm, gdb).
+# It goes into the action (not only env['ENV']) so SCons sees it change and
+# rebuilds the bitcode when the setting is turned on or off; the value is
+# normalized to 1/absent, so only the setting itself matters.
+llasm_symbols = "LLASM_SYMBOLS=1 " if os.environ.get('LLASM_SYMBOLS') else ""
+bld_ir = Builder(action = llasm_symbols + "bash -o pipefail -c '" + llasm_tool + " $SOURCE -O $LLASMFLAGS | opt -O3 -o $TARGET || { rc=$?; rm -f $TARGET; exit $$rc; }'",
                  suffix = '.bc',
                  src_suffix = '.llasm'
                 )
@@ -94,9 +99,6 @@ else:
         if path_dir not in env_path:
             env_path.append(path_dir)
 env['ENV']['PATH'] = os.pathsep.join(env_path)
-# LLASM_SYMBOLS=1: the procedures keep their names in the object (nm, gdb)
-if os.environ.get('LLASM_SYMBOLS'):
-    env['ENV']['LLASM_SYMBOLS'] = os.environ['LLASM_SYMBOLS']
 if env['CC'] == 'cl':
     env.Append(LLASMFLAGS = ' -func-name strncasecmp=_strnicmp')
 # -I has to be absolute: llasm resolves a relative -I against the directory of

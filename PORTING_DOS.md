@@ -192,9 +192,10 @@ leads to bytes that are not the port's code.
 
 Ways to find the place of a crash:
 
-- `LLASM_SYMBOLS=1` (delete `build/obj/ir/*.bc` first): every procedure and every label of the data
-  keeps its `loc_` name for `nm` and `gdb`. The crash report prints the binary and the offset of the
-  address the program jumped to (`<program>-x64+0x1ccbb8`). The symbol of `nm -n` at that offset
+- `LLASM_SYMBOLS=1` (turning it on or off rebuilds the bitcode and the objects): every procedure
+  and every label of the data keeps its `loc_` name for `nm` and `gdb`. The crash report prints the
+  binary and the offset of the address the program jumped to (`<program>-x64+0x1ccbb8`). The
+  symbol of `nm -n` at that offset
   names it: a `D` label is a routine SR left as data, and the label is the candidate to add. Without
   the symbols, the offset in a data segment has to be counted from the segment's start, and the
   compacted output has `db N dup K` lines.
