@@ -31,7 +31,8 @@
 ; over more than 32K; the address-size prefix 67: a 32-bit address, loop and
 ; jecxz with ECX, xlat with EBX, string instructions with ESI/EDI/ECX, and
 ; with an FS prefix; call, jz and jmp with rel16 more than 32K on (negative as
-; signed words, IP wraps in the 64K of CS).
+; signed words, IP wraps in the 64K of CS); salc and bound; a jump into the
+; middle of an instruction, which has no code of its own.
 
 bits 16
 org 0
@@ -70,6 +71,12 @@ r1: mov ax, (dat - img) / 16
     dw v1 - dat
     db 0x66, 0x0f, 0xbf, 0xd8           ; movsx ebx, ax
     mov si, [v1 - dat]
+    cmp ax, bx
+    db 0xd6                             ; salc: AL from the CF of cmp
+    bound ax, [v1 - dat]
+    jc mid + 1                          ; nop, nop: the immediate of mov
+mid:
+    mov ax, 0x9090
     push eax                            ; 66 50
     push dword 0x12345678               ; 66 68
     db 0x66, 0x6a, 0xfe                 ; push dword -2 (66 6A)

@@ -424,6 +424,20 @@ static void report_miss(_cpu *cpu, uint32_t linear)
     fprintf(stderr, "\n");
 }
 
+#ifndef GAME_DOS_NE16
+/* the reset vector of the CPU, FFFF:0000: a jump there restarts the machine */
+#define RESET_LINEAR 0xffff0u
+#ifdef GAME_DOS_XMS
+/* the entry point of the XMS driver (INT 2Fh AX=4310h) */
+#define XMS_ENTRY_SEGMENT 0xd000u
+#define XMS_ENTRY_LINEAR (XMS_ENTRY_SEGMENT << 4)
+static void xms_call(_cpu *cpu);
+#endif
+#ifdef GAME_DOS_REAL16_INTERPRETER
+static int rm_run_code(_cpu *cpu, uint32_t *linear);
+#endif
+#endif
+
 extern "C" uint32_t CCALL x86_dispatch16(CPU, uint32_t linear)
 {
     for (;;) {
@@ -446,6 +460,11 @@ extern "C" uint32_t CCALL x86_dispatch16(CPU, uint32_t linear)
             continue;
         }
 #else
+        if (linear == RESET_LINEAR) {
+            fprintf(stderr, GAME_NAME ": the program restarts the machine (FFFF:0000): the end\n");
+            Game_ExitMain_Asm(0);
+            return 0;
+        }
         if ((linear >> 4) >= BIOS_SEGMENT && linear < 0x100000u) {
             const uint16_t ip = pop16(cpu);
             const uint16_t cs = pop16(cpu);
@@ -456,9 +475,31 @@ extern "C" uint32_t CCALL x86_dispatch16(CPU, uint32_t linear)
             linear = x86_cs + ip;
             continue;
         }
+#ifdef GAME_DOS_XMS
+        if (linear == XMS_ENTRY_LINEAR) {
+            /* the call of the driver, then its far return */
+            uint16_t ip, cs;
+            xms_call(cpu);
+            ip = pop16(cpu);
+            cs = pop16(cpu);
+            x86_cs = (uint32_t)cs << 4;
+            unreal_forget(1);
+            linear = x86_cs + ip;
+            continue;
+        }
+#endif
 #endif
         const uint32_t proc = lookup(linear);
         if (proc != 0) return proc;
+#if defined(GAME_DOS_REAL16_INTERPRETER) && !defined(GAME_DOS_NE16)
+        {
+            /* code SR did not translate (a routine reached only by a computed or
+             * memory pointer): run it on this CPU and the guest memory until the
+             * next instruction is one SR did translate, then go on there */
+            const int run = rm_run_code(cpu, &linear);
+            if (run > 0) continue;
+        }
+#endif
 #ifdef GAME_DOS_NE16
         {
             const uint32_t module = ne_masi_module(linear);
@@ -1450,6 +1491,13 @@ static uint32_t ne_masi_call(_cpu *cpu, uint32_t base, uint32_t linear)
     return x86_cs + ip;
 }
 
+#endif /* GAME_DOS_NE16 */
+
+#if defined(GAME_DOS_NE16) || defined(GAME_DOS_REAL16_INTERPRETER)
+/* ---- an interpreter of code SR did not translate ----
+ * the parts both kinds of programs use; then the loop of a real-mode program
+ * (rm_run_code) and the one of an NE (ne_run_code) */
+
 /* ---- code the program made in a block of its memory ----
  *
  * A program may write code into a block it allocated and call it through a
@@ -1539,9 +1587,12 @@ static uint32_t ne_get(struct ne_run *run, const struct ne_operand *operand, uns
 {
     uint32_t *regs = &run->cpu->_eax;
     if (operand->reg >= 0) {
+        if (size == 4) return regs[operand->reg];
         if (size == 2) return regs[operand->reg] & 0xffffu;
         return operand->reg < 4 ? regs[operand->reg] & 0xffu : (regs[operand->reg - 4] >> 8) & 0xffu;
     }
+    if (size == 4) return ne_rd8(run, operand->linear) | ((uint32_t)ne_rd8(run, operand->linear + 1) << 8) |
+                          ((uint32_t)ne_rd8(run, operand->linear + 2) << 16) | ((uint32_t)ne_rd8(run, operand->linear + 3) << 24);
     if (size == 2) return ne_rd8(run, operand->linear) | ((uint32_t)ne_rd8(run, operand->linear + 1) << 8);
     return ne_rd8(run, operand->linear);
 }
@@ -1550,13 +1601,15 @@ static void ne_put(struct ne_run *run, const struct ne_operand *operand, unsigne
 {
     uint32_t *regs = &run->cpu->_eax;
     if (operand->reg >= 0) {
-        if (size == 2) regs[operand->reg] = (regs[operand->reg] & 0xffff0000u) | (value & 0xffffu);
+        if (size == 4) regs[operand->reg] = value;
+        else if (size == 2) regs[operand->reg] = (regs[operand->reg] & 0xffff0000u) | (value & 0xffffu);
         else if (operand->reg < 4) regs[operand->reg] = (regs[operand->reg] & ~0xffu) | (value & 0xffu);
         else regs[operand->reg - 4] = (regs[operand->reg - 4] & ~0xff00u) | ((value & 0xffu) << 8);
         return;
     }
     ne_wr8(run, operand->linear, (uint8_t)value);
-    if (size == 2) ne_wr8(run, operand->linear + 1, (uint8_t)(value >> 8));
+    if (size >= 2) ne_wr8(run, operand->linear + 1, (uint8_t)(value >> 8));
+    if (size == 4) { ne_wr8(run, operand->linear + 2, (uint8_t)(value >> 16)); ne_wr8(run, operand->linear + 3, (uint8_t)(value >> 24)); }
 }
 
 static void ne_logic_flags(_cpu *cpu, uint32_t result, unsigned int size)
@@ -1568,7 +1621,7 @@ static void ne_logic_flags(_cpu *cpu, uint32_t result, unsigned int size)
 /* add, or, adc, sbb, and, sub, xor, cmp (op 0-7) with the flags */
 static uint32_t ne_alu(_cpu *cpu, unsigned int op, uint32_t a, uint32_t b, unsigned int size)
 {
-    const uint32_t mask = size == 1 ? 0xffu : 0xffffu, sign = size == 1 ? 0x80u : 0x8000u;
+    const uint32_t mask = size == 1 ? 0xffu : (size == 2 ? 0xffffu : 0xffffffffu), sign = size == 1 ? 0x80u : (size == 2 ? 0x8000u : 0x80000000u);
     const uint32_t carry = (cpu->_eflags & FLAG_CF) ? 1u : 0u;
     uint32_t result;
 
@@ -1577,9 +1630,10 @@ static uint32_t ne_alu(_cpu *cpu, unsigned int op, uint32_t a, uint32_t b, unsig
     switch (op) {
     case 0: case 2: {
         const uint32_t c = op == 2 ? carry : 0u;
-        result = a + b + c;
-        set_sub_flags(cpu, result & mask, 0, size);
-        if (result > mask) cpu->_eflags |= FLAG_CF;
+        const uint64_t wide = (uint64_t)a + b + c;
+        result = (uint32_t)wide & mask;
+        set_sub_flags(cpu, result, 0, size);
+        if (wide > mask) cpu->_eflags |= FLAG_CF;
         if ((~(a ^ b) & (a ^ result)) & sign) cpu->_eflags |= FLAG_OF;
         if ((a ^ b ^ result) & 0x10u) cpu->_eflags |= FLAG_AF; else cpu->_eflags &= ~FLAG_AF;
         return result & mask;
@@ -1587,7 +1641,7 @@ static uint32_t ne_alu(_cpu *cpu, unsigned int op, uint32_t a, uint32_t b, unsig
     case 3: {
         result = (a - b - carry) & mask;
         set_sub_flags(cpu, a, (b + carry) & mask, size);
-        if (b + carry > a) cpu->_eflags |= FLAG_CF;
+        if ((uint64_t)b + carry > a) cpu->_eflags |= FLAG_CF;
         if (((a ^ b) & (a ^ result)) & sign) cpu->_eflags |= FLAG_OF; else cpu->_eflags &= ~FLAG_OF;
         return result;
     }
@@ -1606,7 +1660,7 @@ static uint32_t ne_alu(_cpu *cpu, unsigned int op, uint32_t a, uint32_t b, unsig
 static uint32_t ne_shift(_cpu *cpu, unsigned int op, uint32_t value, unsigned int count, unsigned int size)
 {
     const unsigned int bits = size * 8u;
-    const uint32_t mask = size == 1 ? 0xffu : 0xffffu, sign = size == 1 ? 0x80u : 0x8000u;
+    const uint32_t mask = size == 1 ? 0xffu : (size == 2 ? 0xffffu : 0xffffffffu), sign = size == 1 ? 0x80u : (size == 2 ? 0x8000u : 0x80000000u);
     uint32_t cf = (cpu->_eflags & FLAG_CF) ? 1u : 0u;
 
     count &= 0x1fu;
@@ -1660,13 +1714,677 @@ static void ne_run_unknown(struct ne_run *run, uint32_t at)
     static unsigned int count;
     for (unsigned int index = 0; index < count; index++) if (reported[index] == at) return;
     if (count < sizeof(reported) / sizeof(reported[0])) reported[count++] = at;
+#ifdef GAME_DOS_NE16
     fprintf(stderr, GAME_NAME ": code in a block of the program at %05X (%04X:%04X): an instruction the runtime does not run:",
             at, x86_cs_sel, at - x86_cs);
+#else
+    fprintf(stderr, GAME_NAME ": code SR did not translate at %05X (%04X:%04X): an instruction the interpreter does not run:",
+            at, x86_cs >> 4, at - x86_cs);
+#endif
     for (unsigned int index = 0; index < 8; index++) fprintf(stderr, " %02x", *mem(at + index));
     fprintf(stderr, "\n");
     (void)run;
 }
 
+#ifndef GAME_DOS_NE16
+/* The real-mode interpreter: code SR did not translate, run on this CPU and
+ * the guest memory (the registers, the bases x86_cs..x86_gs, the ports, the
+ * planar VGA window) until the next instruction is one SR did translate
+ * (its linear address is in the table), then that address back to
+ * x86_dispatch16.  The analogue of ne_run_code, with the translation table
+ * as the bound instead of a block of an NE.  Returns 1 at a translated
+ * instruction or an address the runtime answers (in *linear), -1 at an
+ * instruction this interpreter does not run (int, 32-bit addresses) or a
+ * division the CPU would raise INT 0 for. */
+
+static uint32_t rm_fetchsz(struct ne_run *run, unsigned int size)
+{
+    if (size == 4) {
+        const uint32_t low = ne_fetch16(run);
+        return low | ((uint32_t)ne_fetch16(run) << 16);
+    }
+    if (size == 2) return ne_fetch16(run);
+    return ne_fetch8(run);
+}
+
+static uint32_t rm_rd(struct ne_run *run, uint32_t linear, unsigned int size)
+{
+    uint32_t value = 0;
+    for (unsigned int index = 0; index < size; index++) value |= (uint32_t)ne_rd8(run, linear + index) << (8 * index);
+    return value;
+}
+
+static void rm_wr(struct ne_run *run, uint32_t linear, uint32_t value, unsigned int size)
+{
+    for (unsigned int index = 0; index < size; index++) ne_wr8(run, linear + index, (uint8_t)(value >> (8 * index)));
+}
+
+static void rm_push(_cpu *cpu, unsigned int size, uint32_t value)
+{
+    cpu->_esp = (cpu->_esp - size) & 0xffffu;
+    wr16(x86_ss + cpu->_esp, (uint16_t)value);
+    if (size == 4) wr16(x86_ss + ((cpu->_esp + 2) & 0xffffu), (uint16_t)(value >> 16));
+}
+
+static uint32_t rm_pop(_cpu *cpu, unsigned int size)
+{
+    uint32_t value = rd16(x86_ss + cpu->_esp);
+    if (size == 4) value |= (uint32_t)rd16(x86_ss + ((cpu->_esp + 2) & 0xffffu)) << 16;
+    cpu->_esp = (cpu->_esp + size) & 0xffffu;
+    return value;
+}
+
+/* Where the runtime itself answers (x86_dispatch16), not code */
+static int rm_is_host(uint32_t linear)
+{
+#ifdef GAME_DOS_XMS
+    if (linear == XMS_ENTRY_LINEAR) return 1;
+#endif
+    return (linear >> 4) >= BIOS_SEGMENT && linear < 0x100000u;
+}
+
+/* One line in the log for each address the interpreter starts at: what the
+ * program's SR input lacks */
+static void rm_report_entry(uint32_t linear)
+{
+    static uint32_t seen[256];
+    static unsigned int count;
+
+    for (unsigned int index = 0; index < count; index++) if (seen[index] == linear) return;
+    if (count == sizeof(seen) / sizeof(seen[0])) return;
+    seen[count++] = linear;
+    fprintf(stderr, GAME_NAME ": no translated code at %05X (%04X:%04X): interpreted; an entry for code_entry_points.sci%s\n",
+            linear, x86_cs >> 4, (linear - x86_cs) & 0xffffu,
+            count == sizeof(seen) / sizeof(seen[0]) ? " (no more of these are shown)" : "");
+}
+
+/* div, idiv of AX, DX:AX or EDX:EAX (size 1, 2, 4): 0 for a zero divisor or
+ * a quotient that does not fit, where the CPU raises INT 0 */
+static int rm_divide(uint32_t *regs, uint32_t divisor, unsigned int size, int is_signed)
+{
+    const uint32_t mask = size == 1 ? 0xffu : size == 2 ? 0xffffu : 0xffffffffu;
+    const uint64_t dividend = size == 1 ? (regs[0] & 0xffffu)
+                            : size == 2 ? ((regs[2] & 0xffffu) << 16) | (regs[0] & 0xffffu)
+                            : ((uint64_t)regs[2] << 32) | regs[0];
+    uint32_t quotient, remainder;
+
+    divisor &= mask;
+    if (divisor == 0) return 0;
+    if (is_signed) {
+        const int64_t limit = (int64_t)(mask >> 1);
+        const int64_t a = size == 1 ? (int16_t)dividend : size == 2 ? (int32_t)dividend : (int64_t)dividend;
+        const int64_t b = size == 1 ? (int8_t)divisor : size == 2 ? (int16_t)divisor : (int32_t)divisor;
+        if (a == INT64_MIN && b == -1) return 0;
+        if (a / b > limit || a / b < -limit - 1) return 0;
+        quotient = (uint32_t)(a / b) & mask;
+        remainder = (uint32_t)(a % b) & mask;
+    } else {
+        if (dividend / divisor > mask) return 0;
+        quotient = (uint32_t)(dividend / divisor);
+        remainder = (uint32_t)(dividend % divisor);
+    }
+    if (size == 1) regs[0] = (regs[0] & 0xffff0000u) | quotient | (remainder << 8);
+    else {
+        regs[0] = (regs[0] & ~mask) | quotient;
+        regs[2] = (regs[2] & ~mask) | remainder;
+    }
+    return 1;
+}
+
+static int rm_run_code(_cpu *cpu, uint32_t *linear)
+{
+    struct ne_run run;
+    uint32_t *regs = &cpu->_eax;
+    uint32_t steps = 0;
+    int result = 1;
+
+    rm_report_entry(*linear);
+    run.cpu = cpu;
+    run.ip = (*linear - x86_cs) & 0xffffu;
+    run.vga = 0;
+    for (;;) {
+        const uint32_t at = x86_cs + run.ip;
+        unsigned int rep = 0, op, size;
+        struct ne_operand operand;
+
+        if (lookup(at) != 0 || rm_is_host(at)) { *linear = at; break; }
+        if (++steps > NE_RUN_LIMIT) {
+            fprintf(stderr, GAME_NAME ": code at %05X still runs after %u instructions\n", at, steps - 1);
+            result = -1;
+            break;
+        }
+        run.segment = -1;
+        size = 2;
+        for (;;) {
+            op = ne_fetch8(&run);
+            if (op == 0x26 || op == 0x2e || op == 0x36 || op == 0x3e) run.segment = (int)((op >> 3) & 3u);
+            else if (op == 0x64) run.segment = 4;
+            else if (op == 0x65) run.segment = 5;
+            else if (op == 0xf2 || op == 0xf3) rep = op;
+            else if (op == 0x66) size = 4;
+            else if (op == 0x67) { ne_run_unknown(&run, at); result = -1; goto done; }
+            else break;
+        }
+
+        if (op < 0x40 && (op & 7u) < 6) {
+            const unsigned int alu = op >> 3, osize = (op & 1u) ? size : 1u;
+            struct ne_operand reg;
+            uint32_t value;
+            switch (op & 7u) {
+            case 0: case 1: case 2: case 3: {
+                const uint8_t modrm = ne_fetch8(&run);
+                ne_modrm(&run, modrm, &operand);
+                reg.reg = (modrm >> 3) & 7;
+                if (op & 2u) {
+                    value = ne_alu(cpu, alu, ne_get(&run, &reg, osize), ne_get(&run, &operand, osize), osize);
+                    if (alu != 7) ne_put(&run, &reg, osize, value);
+                } else {
+                    value = ne_alu(cpu, alu, ne_get(&run, &operand, osize), ne_get(&run, &reg, osize), osize);
+                    if (alu != 7) ne_put(&run, &operand, osize, value);
+                }
+                break;
+            }
+            default:
+                reg.reg = 0;
+                value = rm_fetchsz(&run, osize);
+                value = ne_alu(cpu, alu, ne_get(&run, &reg, osize), value, osize);
+                if (alu != 7) ne_put(&run, &reg, osize, value);
+                break;
+            }
+            continue;
+        }
+
+        switch (op) {
+        case 0x06: case 0x0e: case 0x16: case 0x1e:     /* push sreg */
+            rm_push(cpu, 2, (uint16_t)(op == 0x06 ? x86_es >> 4 : op == 0x0e ? x86_cs >> 4 : op == 0x16 ? x86_ss >> 4 : x86_ds >> 4));
+            break;
+        case 0x07: *ne_seg_base(0) = (uint32_t)(rm_pop(cpu, 2) & 0xffffu) << 4; break;
+        case 0x17: *ne_seg_base(2) = (uint32_t)(rm_pop(cpu, 2) & 0xffffu) << 4; break;
+        case 0x1f: *ne_seg_base(3) = (uint32_t)(rm_pop(cpu, 2) & 0xffffu) << 4; break;
+        case 0x40: case 0x41: case 0x42: case 0x43: case 0x44: case 0x45: case 0x46: case 0x47:
+        case 0x48: case 0x49: case 0x4a: case 0x4b: case 0x4c: case 0x4d: case 0x4e: case 0x4f: {
+            const uint32_t cf = cpu->_eflags & FLAG_CF;
+            const unsigned int osize = size;
+            operand.reg = (int)(op & 7u);
+            ne_put(&run, &operand, osize, ne_alu(cpu, op < 0x48 ? 0u : 5u, ne_get(&run, &operand, osize), 1, osize));
+            cpu->_eflags = (cpu->_eflags & ~FLAG_CF) | cf;
+            break;
+        }
+        case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57:
+            rm_push(cpu, size, regs[op & 7u]);
+            break;
+        case 0x58: case 0x59: case 0x5a: case 0x5b: case 0x5c: case 0x5d: case 0x5e: case 0x5f: {
+            const uint32_t value = rm_pop(cpu, size);
+            regs[op & 7u] = size == 4 ? value : (regs[op & 7u] & 0xffff0000u) | (value & 0xffffu);
+            break;
+        }
+        case 0x60: {   /* pusha */
+            const uint16_t sp = (uint16_t)cpu->_esp;
+            for (unsigned int index = 0; index < 8; index++) rm_push(cpu, 2, index == 4 ? sp : (uint16_t)regs[index]);
+            break;
+        }
+        case 0x61: {   /* popa */
+            for (int index = 7; index >= 0; index--) {
+                const uint16_t value = (uint16_t)rm_pop(cpu, 2);
+                if (index != 4) regs[index] = (regs[index] & 0xffff0000u) | value;
+            }
+            break;
+        }
+        case 0x68: rm_push(cpu, size, rm_fetchsz(&run, size)); break;
+        case 0x6a: rm_push(cpu, size, (uint32_t)(int32_t)(int8_t)ne_fetch8(&run)); break;
+        case 0x69: case 0x6b: {   /* imul reg, r/m, imm */
+            const uint8_t modrm = ne_fetch8(&run);
+            struct ne_operand reg;
+            uint32_t imm, a;
+            int64_t product;
+            ne_modrm(&run, modrm, &operand);
+            reg.reg = (modrm >> 3) & 7;
+            imm = op == 0x69 ? rm_fetchsz(&run, size) : (uint32_t)(int32_t)(int8_t)ne_fetch8(&run);
+            a = ne_get(&run, &operand, size);
+            product = size == 4 ? (int64_t)(int32_t)a * (int32_t)imm : (int64_t)(int16_t)a * (int16_t)imm;
+            ne_put(&run, &reg, size, (uint32_t)product);
+            cpu->_eflags &= ~(FLAG_CF | FLAG_OF);
+            if ((size == 4 ? (int64_t)(int32_t)(uint32_t)product : (int64_t)(int16_t)(uint16_t)product) != product)
+                cpu->_eflags |= FLAG_CF | FLAG_OF;
+            break;
+        }
+        case 0x0f: {   /* two bytes (386) */
+            const unsigned int op2 = ne_fetch8(&run);
+            if (op2 >= 0x80 && op2 <= 0x8f) {
+                const int32_t displacement = (int32_t)rm_fetchsz(&run, size);
+                if (ne_condition(cpu, op2 & 0x0fu)) run.ip = (run.ip + (uint32_t)displacement) & 0xffffu;
+            } else if (op2 >= 0x90 && op2 <= 0x9f) {
+                ne_modrm(&run, ne_fetch8(&run), &operand);
+                ne_put(&run, &operand, 1, ne_condition(cpu, op2 & 0x0fu) ? 1u : 0u);
+            } else if (op2 == 0xb6 || op2 == 0xb7) {   /* movzx */
+                const uint8_t modrm = ne_fetch8(&run);
+                struct ne_operand reg;
+                ne_modrm(&run, modrm, &operand);
+                reg.reg = (modrm >> 3) & 7;
+                ne_put(&run, &reg, size, ne_get(&run, &operand, op2 == 0xb6 ? 1u : 2u));
+            } else if (op2 == 0xbe || op2 == 0xbf) {   /* movsx */
+                const uint8_t modrm = ne_fetch8(&run);
+                struct ne_operand reg;
+                uint32_t value;
+                ne_modrm(&run, modrm, &operand);
+                reg.reg = (modrm >> 3) & 7;
+                value = ne_get(&run, &operand, op2 == 0xbe ? 1u : 2u);
+                value = op2 == 0xbe ? (uint32_t)(int32_t)(int8_t)value : (uint32_t)(int32_t)(int16_t)value;
+                ne_put(&run, &reg, size, value);
+            } else if (op2 == 0xaf) {   /* imul reg, r/m */
+                const uint8_t modrm = ne_fetch8(&run);
+                struct ne_operand reg;
+                uint32_t a, b;
+                int64_t product;
+                ne_modrm(&run, modrm, &operand);
+                reg.reg = (modrm >> 3) & 7;
+                a = ne_get(&run, &reg, size);
+                b = ne_get(&run, &operand, size);
+                product = size == 4 ? (int64_t)(int32_t)a * (int32_t)b : (int64_t)(int16_t)a * (int16_t)b;
+                ne_put(&run, &reg, size, (uint32_t)product);
+                cpu->_eflags &= ~(FLAG_CF | FLAG_OF);
+                if ((size == 4 ? (int64_t)(int32_t)(uint32_t)product : (int64_t)(int16_t)(uint16_t)product) != product)
+                    cpu->_eflags |= FLAG_CF | FLAG_OF;
+            } else if (op2 == 0xa0) rm_push(cpu, 2, (uint16_t)(x86_fs >> 4));
+            else if (op2 == 0xa1) *ne_seg_base(4) = (uint32_t)(rm_pop(cpu, 2) & 0xffffu) << 4;
+            else if (op2 == 0xa8) rm_push(cpu, 2, (uint16_t)(x86_gs >> 4));
+            else if (op2 == 0xa9) *ne_seg_base(5) = (uint32_t)(rm_pop(cpu, 2) & 0xffffu) << 4;
+            else { ne_run_unknown(&run, at); result = -1; goto done; }
+            break;
+        }
+        case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: case 0x76: case 0x77:
+        case 0x78: case 0x79: case 0x7a: case 0x7b: case 0x7c: case 0x7d: case 0x7e: case 0x7f: {
+            const int8_t displacement = (int8_t)ne_fetch8(&run);
+            if (ne_condition(cpu, op & 0x0fu)) run.ip = (run.ip + (uint32_t)(int32_t)displacement) & 0xffffu;
+            break;
+        }
+        case 0x80: case 0x81: case 0x83: {
+            const unsigned int osize = op == 0x80 ? 1u : size;
+            const uint8_t modrm = ne_fetch8(&run);
+            uint32_t value;
+            ne_modrm(&run, modrm, &operand);
+            value = op == 0x83 ? (uint32_t)(int32_t)(int8_t)ne_fetch8(&run) : rm_fetchsz(&run, osize);
+            value = ne_alu(cpu, (modrm >> 3) & 7u, ne_get(&run, &operand, osize), value, osize);
+            if (((modrm >> 3) & 7u) != 7) ne_put(&run, &operand, osize, value);
+            break;
+        }
+        case 0x84: case 0x85: {
+            const unsigned int osize = op == 0x84 ? 1u : size;
+            const uint8_t modrm = ne_fetch8(&run);
+            struct ne_operand reg;
+            ne_modrm(&run, modrm, &operand);
+            reg.reg = (modrm >> 3) & 7;
+            ne_alu(cpu, 4, ne_get(&run, &operand, osize), ne_get(&run, &reg, osize), osize);
+            break;
+        }
+        case 0x86: case 0x87: {
+            const unsigned int osize = op == 0x86 ? 1u : size;
+            const uint8_t modrm = ne_fetch8(&run);
+            struct ne_operand reg;
+            uint32_t value;
+            ne_modrm(&run, modrm, &operand);
+            reg.reg = (modrm >> 3) & 7;
+            value = ne_get(&run, &operand, osize);
+            ne_put(&run, &operand, osize, ne_get(&run, &reg, osize));
+            ne_put(&run, &reg, osize, value);
+            break;
+        }
+        case 0x88: case 0x89: case 0x8a: case 0x8b: {
+            const unsigned int osize = (op & 1u) ? size : 1u;
+            const uint8_t modrm = ne_fetch8(&run);
+            struct ne_operand reg;
+            ne_modrm(&run, modrm, &operand);
+            reg.reg = (modrm >> 3) & 7;
+            if (op & 2u) ne_put(&run, &reg, osize, ne_get(&run, &operand, osize));
+            else ne_put(&run, &operand, osize, ne_get(&run, &reg, osize));
+            break;
+        }
+        case 0x8c: {   /* mov r/m, sreg */
+            const uint8_t modrm = ne_fetch8(&run);
+            ne_modrm(&run, modrm, &operand);
+            ne_put(&run, &operand, 2, (uint16_t)(*ne_seg_base((int)(((modrm >> 3) & 7u) % 6u)) >> 4));
+            break;
+        }
+        case 0x8d: {   /* lea: the offset of a memory operand, into a register */
+            const uint8_t modrm = ne_fetch8(&run);
+            const int segment = run.segment;
+            struct ne_operand reg;
+            run.segment = 3;
+            ne_modrm(&run, modrm, &operand);
+            run.segment = segment;
+            if (operand.reg >= 0) { ne_run_unknown(&run, at); result = -1; goto done; }
+            reg.reg = (modrm >> 3) & 7;
+            ne_put(&run, &reg, size, (uint32_t)((operand.linear - x86_ds) & (size == 4 ? 0xffffffffu : 0xffffu)));
+            break;
+        }
+        case 0x8e: {   /* mov sreg, r/m */
+            const uint8_t modrm = ne_fetch8(&run);
+            const unsigned int segment = ((modrm >> 3) & 7u) % 6u;
+            if (segment == 1) { ne_run_unknown(&run, at); result = -1; goto done; }
+            ne_modrm(&run, modrm, &operand);
+            *ne_seg_base((int)segment) = (uint32_t)(ne_get(&run, &operand, 2) & 0xffffu) << 4;
+            break;
+        }
+        case 0x90: break;
+        case 0x98:
+            if (size == 4) regs[0] = (uint32_t)(int32_t)(int16_t)regs[0];
+            else regs[0] = (regs[0] & 0xffff0000u) | (uint16_t)(int8_t)regs[0];
+            break;
+        case 0x99:
+            if (size == 4) regs[2] = (regs[0] & 0x80000000u) ? 0xffffffffu : 0u;
+            else regs[2] = (regs[2] & 0xffff0000u) | ((regs[0] & 0x8000u) ? 0xffffu : 0u);
+            break;
+        case 0x9a: {   /* call far ptr16:16 */
+            const uint32_t offset = rm_fetchsz(&run, size);
+            const uint16_t segment = ne_fetch16(&run);
+            rm_push(cpu, 2, x86_cs >> 4);
+            rm_push(cpu, 2, run.ip);
+            x86_cs = (uint32_t)segment << 4;
+            run.ip = offset & 0xffffu;
+            break;
+        }
+        case 0x9c: rm_push(cpu, 2, (uint16_t)cpu->_eflags); break;
+        case 0x9d: cpu->_eflags = (cpu->_eflags & ~0x0dd5u) | (rm_pop(cpu, 2) & 0x0dd5u); break;
+        case 0x9b: break;
+        case 0xa0: {   /* mov al, moffs */
+            const uint16_t offset = ne_fetch16(&run);
+            regs[0] = (regs[0] & 0xffffff00u) | ne_rd8(&run, *ne_seg_base(run.segment >= 0 ? run.segment : 3) + offset);
+            break;
+        }
+        case 0xa1: {
+            const uint16_t offset = ne_fetch16(&run);
+            const uint32_t value = rm_rd(&run, *ne_seg_base(run.segment >= 0 ? run.segment : 3) + offset, size);
+            regs[0] = size == 4 ? value : (regs[0] & 0xffff0000u) | (value & 0xffffu);
+            break;
+        }
+        case 0xa2: {
+            const uint16_t offset = ne_fetch16(&run);
+            ne_wr8(&run, *ne_seg_base(run.segment >= 0 ? run.segment : 3) + offset, (uint8_t)regs[0]);
+            break;
+        }
+        case 0xa3: {
+            const uint16_t offset = ne_fetch16(&run);
+            rm_wr(&run, *ne_seg_base(run.segment >= 0 ? run.segment : 3) + offset, regs[0], size);
+            break;
+        }
+        case 0x9e: cpu->_eflags = (cpu->_eflags & ~0x00d5u) | ((regs[0] >> 8) & 0xd5u); break;   /* sahf */
+        case 0x9f: regs[0] = (regs[0] & 0xffff00ffu) | (((cpu->_eflags & 0xd5u) | 0x02u) << 8); break;   /* lahf */
+        case 0xcf: {   /* iret */
+            const uint16_t ip = pop16(cpu);
+            const uint16_t cs = pop16(cpu);
+            const uint16_t flags = pop16(cpu);
+            cpu->_eflags = (cpu->_eflags & ~0x0dd5u) | (flags & 0x0dd5u);
+            x86_cs = (uint32_t)cs << 4;
+            run.ip = ip;
+            break;
+        }
+        case 0xd4: {   /* aam */
+            const uint8_t base = ne_fetch8(&run);
+            if (base == 0) { fprintf(stderr, GAME_NAME ": division by zero at %05X\n", at); result = -1; goto done; }
+            const uint8_t al = (uint8_t)regs[0];
+            regs[0] = (regs[0] & 0xffff0000u) | ((uint32_t)(al / base) << 8) | (al % base);
+            ne_logic_flags(cpu, regs[0] & 0xffu, 1);
+            break;
+        }
+        case 0xd5: {   /* aad */
+            const uint8_t base = ne_fetch8(&run);
+            const uint32_t al = ((regs[0] & 0xffu) + (((regs[0] >> 8) & 0xffu) * base)) & 0xffu;
+            regs[0] = (regs[0] & 0xffff0000u) | al;
+            ne_logic_flags(cpu, al, 1);
+            break;
+        }
+        case 0xd7: {   /* xlat */
+            const uint32_t base = *ne_seg_base(run.segment >= 0 ? run.segment : 3);
+            const uint16_t offset = (uint16_t)(regs[3] + (regs[0] & 0xffu));
+            regs[0] = (regs[0] & 0xffffff00u) | ne_rd8(&run, base + offset);
+            break;
+        }
+        case 0xa4: case 0xa5: case 0xa6: case 0xa7:
+        case 0xaa: case 0xab: case 0xac: case 0xad: case 0xae: case 0xaf: {
+            const unsigned int osize = (op & 1u) ? size : 1u;
+            const uint32_t source = *ne_seg_base(run.segment >= 0 ? run.segment : 3);
+            const int step = (cpu->_eflags & FLAG_DF) ? -(int)osize : (int)osize;
+            for (;;) {
+                uint16_t si = (uint16_t)regs[6], di = (uint16_t)regs[7];
+                if (rep && (regs[1] & 0xffffu) == 0) break;
+                if (op == 0xa4 || op == 0xa5) {
+                    rm_wr(&run, x86_es + di, rm_rd(&run, source + si, osize), osize);
+                    si = (uint16_t)(si + step); di = (uint16_t)(di + step);
+                } else if (op == 0xa6 || op == 0xa7) {
+                    ne_alu(cpu, 7, rm_rd(&run, source + si, osize), rm_rd(&run, x86_es + di, osize), osize);
+                    si = (uint16_t)(si + step); di = (uint16_t)(di + step);
+                } else if (op == 0xaa || op == 0xab) {
+                    rm_wr(&run, x86_es + di, regs[0], osize);
+                    di = (uint16_t)(di + step);
+                } else if (op == 0xac || op == 0xad) {
+                    const uint32_t value = rm_rd(&run, source + si, osize);
+                    regs[0] = osize == 4 ? value : (regs[0] & (osize == 2 ? 0xffff0000u : 0xffffff00u)) | (value & (osize == 2 ? 0xffffu : 0xffu));
+                    si = (uint16_t)(si + step);
+                } else {
+                    const uint32_t value = regs[0] & (osize == 4 ? 0xffffffffu : osize == 2 ? 0xffffu : 0xffu);
+                    ne_alu(cpu, 7, value, rm_rd(&run, x86_es + di, osize), osize);
+                    di = (uint16_t)(di + step);
+                }
+                regs[6] = (regs[6] & 0xffff0000u) | si;
+                regs[7] = (regs[7] & 0xffff0000u) | di;
+                if (!rep) break;
+                regs[1] = (regs[1] & 0xffff0000u) | ((regs[1] - 1) & 0xffffu);
+                if (op == 0xa6 || op == 0xa7 || op == 0xae || op == 0xaf) {
+                    if (rep == 0xf3 && !(cpu->_eflags & FLAG_ZF)) break;
+                    if (rep == 0xf2 && (cpu->_eflags & FLAG_ZF)) break;
+                }
+            }
+            break;
+        }
+        case 0xa8: operand.reg = 0; ne_alu(cpu, 4, ne_get(&run, &operand, 1), ne_fetch8(&run), 1); break;
+        case 0xa9: operand.reg = 0; ne_alu(cpu, 4, ne_get(&run, &operand, size), rm_fetchsz(&run, size), size); break;
+        case 0xb0: case 0xb1: case 0xb2: case 0xb3: case 0xb4: case 0xb5: case 0xb6: case 0xb7:
+            operand.reg = (int)(op & 7u);
+            ne_put(&run, &operand, 1, ne_fetch8(&run));
+            break;
+        case 0xb8: case 0xb9: case 0xba: case 0xbb: case 0xbc: case 0xbd: case 0xbe: case 0xbf: {
+            const uint32_t value = rm_fetchsz(&run, size);
+            regs[op & 7u] = size == 4 ? value : (regs[op & 7u] & 0xffff0000u) | (value & 0xffffu);
+            break;
+        }
+        case 0xc0: case 0xc1: case 0xd0: case 0xd1: case 0xd2: case 0xd3: {
+            const unsigned int osize = (op & 1u) ? size : 1u;
+            const uint8_t modrm = ne_fetch8(&run);
+            unsigned int count;
+            ne_modrm(&run, modrm, &operand);
+            count = op <= 0xc1 ? ne_fetch8(&run) : op <= 0xd1 ? 1u : (regs[1] & 0xffu);
+            ne_put(&run, &operand, osize, ne_shift(cpu, (modrm >> 3) & 7u, ne_get(&run, &operand, osize), count, osize));
+            break;
+        }
+        case 0xc2: case 0xc3: {
+            const uint16_t ip = pop16(cpu);
+            if (op == 0xc2) cpu->_esp = (cpu->_esp + ne_fetch16(&run)) & 0xffffu;
+            run.ip = ip;
+            break;
+        }
+        case 0xc4: case 0xc5: {   /* les, lds */
+            const uint8_t modrm = ne_fetch8(&run);
+            struct ne_operand reg;
+            uint32_t offset, segment;
+            ne_modrm(&run, modrm, &operand);
+            reg.reg = (modrm >> 3) & 7;
+            if (operand.reg >= 0) { ne_run_unknown(&run, at); result = -1; goto done; }
+            offset = rm_rd(&run, operand.linear, size);
+            segment = rm_rd(&run, operand.linear + size, 2);
+            ne_put(&run, &reg, size, offset);
+            *ne_seg_base(op == 0xc4 ? 0 : 3) = (segment & 0xffffu) << 4;
+            break;
+        }
+        case 0xc6: case 0xc7: {
+            const unsigned int osize = op == 0xc6 ? 1u : size;
+            ne_modrm(&run, ne_fetch8(&run), &operand);
+            ne_put(&run, &operand, osize, rm_fetchsz(&run, osize));
+            break;
+        }
+        case 0xc8: {   /* enter */
+            const uint16_t alloc = ne_fetch16(&run);
+            if (ne_fetch8(&run) != 0) { ne_run_unknown(&run, at); result = -1; goto done; }   /* nested frames */
+            rm_push(cpu, 2, (uint16_t)regs[5]);
+            regs[5] = (regs[5] & 0xffff0000u) | ((cpu->_esp) & 0xffffu);
+            cpu->_esp = (cpu->_esp - alloc) & 0xffffu;
+            break;
+        }
+        case 0xc9:   /* leave */
+            cpu->_esp = regs[5] & 0xffffu;
+            regs[5] = (regs[5] & 0xffff0000u) | pop16(cpu);
+            break;
+        case 0xca: case 0xcb: {
+            const uint16_t arguments = op == 0xca ? ne_fetch16(&run) : 0;
+            const uint16_t ip = pop16(cpu);
+            const uint16_t segment = pop16(cpu);
+            cpu->_esp = (cpu->_esp + arguments) & 0xffffu;
+            x86_cs = (uint32_t)segment << 4;
+            run.ip = ip;
+            break;
+        }
+        case 0xcd: case 0xcc: {   /* int */
+            ne_run_unknown(&run, at);
+            result = -1;
+            goto done;
+        }
+        case 0xe0: case 0xe1: case 0xe2: case 0xe3: {
+            const int8_t displacement = (int8_t)ne_fetch8(&run);
+            int jump;
+            if (op == 0xe0 || op == 0xe1) {
+                regs[1] = (regs[1] & 0xffff0000u) | ((regs[1] - 1) & 0xffffu);
+                jump = (regs[1] & 0xffffu) != 0;
+                if (op == 0xe0) jump = jump && !(cpu->_eflags & FLAG_ZF);
+                else jump = jump && (cpu->_eflags & FLAG_ZF);
+            } else if (op == 0xe2) {
+                regs[1] = (regs[1] & 0xffff0000u) | ((regs[1] - 1) & 0xffffu);
+                jump = (regs[1] & 0xffffu) != 0;
+            } else jump = (regs[1] & 0xffffu) == 0;
+            if (jump) run.ip = (run.ip + (uint32_t)(int32_t)displacement) & 0xffffu;
+            break;
+        }
+        case 0xe4: case 0xe5: {
+            const unsigned int psize = op == 0xe4 ? 1u : 2u;
+            const uint32_t value = X86_InPortProcedure(ne_fetch8(&run), psize);
+            regs[0] = (regs[0] & (psize == 2 ? 0xffff0000u : 0xffffff00u)) | (value & (psize == 2 ? 0xffffu : 0xffu));
+            break;
+        }
+        case 0xe6: case 0xe7: {
+            const uint8_t port = ne_fetch8(&run);
+            X86_OutPortProcedure(port, op == 0xe6 ? 1u : 2u, regs[0] & (op == 0xe6 ? 0xffu : 0xffffu));
+            break;
+        }
+        case 0xe8: {
+            const uint32_t displacement = rm_fetchsz(&run, size);
+            rm_push(cpu, size, run.ip);
+            run.ip = (run.ip + displacement) & 0xffffu;
+            break;
+        }
+        case 0xe9: { const uint32_t displacement = rm_fetchsz(&run, size); run.ip = (run.ip + displacement) & 0xffffu; break; }
+        case 0xea: {   /* jmp far ptr16:16 */
+            const uint32_t offset = rm_fetchsz(&run, size);
+            const uint16_t segment = ne_fetch16(&run);
+            x86_cs = (uint32_t)segment << 4;
+            run.ip = offset & 0xffffu;
+            break;
+        }
+        case 0xeb: { const int8_t displacement = (int8_t)ne_fetch8(&run); run.ip = (run.ip + (uint32_t)(int32_t)displacement) & 0xffffu; break; }
+        case 0xec: case 0xed: {
+            const unsigned int psize = op == 0xec ? 1u : 2u;
+            const uint32_t value = X86_InPortProcedure((uint16_t)regs[2], psize);
+            regs[0] = (regs[0] & (psize == 2 ? 0xffff0000u : 0xffffff00u)) | (value & (psize == 2 ? 0xffffu : 0xffu));
+            break;
+        }
+        case 0xee: X86_OutPortProcedure((uint16_t)regs[2], 1, regs[0] & 0xffu); break;
+        case 0xef: X86_OutPortProcedure((uint16_t)regs[2], 2, regs[0] & 0xffffu); break;
+        case 0xf6: case 0xf7: {   /* test/not/neg/mul/imul/div/idiv r/m */
+            const unsigned int osize = op == 0xf6 ? 1u : size;
+            const uint32_t mask = osize == 4 ? 0xffffffffu : osize == 2 ? 0xffffu : 0xffu;
+            const uint8_t modrm = ne_fetch8(&run);
+            const unsigned int kind = (modrm >> 3) & 7u;
+            ne_modrm(&run, modrm, &operand);
+            if (kind == 0) {
+                const uint32_t value = ne_get(&run, &operand, osize);
+                ne_alu(cpu, 4, value, rm_fetchsz(&run, osize), osize);
+            } else if (kind == 2) {
+                ne_put(&run, &operand, osize, ~ne_get(&run, &operand, osize) & mask);
+            } else if (kind == 3) {
+                const uint32_t value = ne_get(&run, &operand, osize);
+                ne_put(&run, &operand, osize, ne_alu(cpu, 5, 0, value, osize));
+            } else if (kind == 4 || kind == 5) {
+                const uint32_t b = ne_get(&run, &operand, osize);
+                if (osize == 1) {
+                    if (kind == 4) { const uint32_t p = (regs[0] & 0xffu) * (b & 0xffu); regs[0] = (regs[0] & 0xffff0000u) | (p & 0xffffu); cpu->_eflags &= ~(FLAG_CF | FLAG_OF); if (p & 0xff00u) cpu->_eflags |= FLAG_CF | FLAG_OF; }
+                    else { const int32_t p = (int32_t)(int8_t)regs[0] * (int32_t)(int8_t)b; regs[0] = (regs[0] & 0xffff0000u) | ((uint32_t)p & 0xffffu); cpu->_eflags &= ~(FLAG_CF | FLAG_OF); if (p != (int32_t)(int8_t)p) cpu->_eflags |= FLAG_CF | FLAG_OF; }
+                } else if (osize == 2) {
+                    if (kind == 4) { const uint32_t p = (regs[0] & 0xffffu) * (b & 0xffffu); regs[0] = (regs[0] & 0xffff0000u) | (p & 0xffffu); regs[2] = (regs[2] & 0xffff0000u) | ((p >> 16) & 0xffffu); cpu->_eflags &= ~(FLAG_CF | FLAG_OF); if (p >> 16) cpu->_eflags |= FLAG_CF | FLAG_OF; }
+                    else { const int32_t p = (int32_t)(int16_t)regs[0] * (int32_t)(int16_t)b; regs[0] = (regs[0] & 0xffff0000u) | ((uint32_t)p & 0xffffu); regs[2] = (regs[2] & 0xffff0000u) | (((uint32_t)p >> 16) & 0xffffu); cpu->_eflags &= ~(FLAG_CF | FLAG_OF); if (p != (int32_t)(int16_t)p) cpu->_eflags |= FLAG_CF | FLAG_OF; }
+                } else {
+                    if (kind == 4) { const uint64_t p = (uint64_t)regs[0] * (uint64_t)b; regs[0] = (uint32_t)p; regs[2] = (uint32_t)(p >> 32); cpu->_eflags &= ~(FLAG_CF | FLAG_OF); if (p >> 32) cpu->_eflags |= FLAG_CF | FLAG_OF; }
+                    else { const int64_t p = (int64_t)(int32_t)regs[0] * (int64_t)(int32_t)b; regs[0] = (uint32_t)p; regs[2] = (uint32_t)((uint64_t)p >> 32); cpu->_eflags &= ~(FLAG_CF | FLAG_OF); if (p != (int64_t)(int32_t)p) cpu->_eflags |= FLAG_CF | FLAG_OF; }
+                }
+            } else if (kind == 6 || kind == 7) {
+                if (!rm_divide(regs, ne_get(&run, &operand, osize), osize, kind == 7)) {
+                    fprintf(stderr, GAME_NAME ": division by zero or overflow at %05X\n", at);
+                    result = -1;
+                    goto done;
+                }
+            } else {
+                ne_run_unknown(&run, at);
+                result = -1;
+                goto done;
+            }
+            break;
+        }
+        case 0xf5: cpu->_eflags ^= FLAG_CF; break;
+        case 0xf8: cpu->_eflags &= ~FLAG_CF; break;
+        case 0xf9: cpu->_eflags |= FLAG_CF; break;
+        case 0xfc: cpu->_eflags &= ~FLAG_DF; break;
+        case 0xfd: cpu->_eflags |= FLAG_DF; break;
+        case 0xfe: case 0xff: {
+            const unsigned int osize = op == 0xfe ? 1u : size;
+            const uint8_t modrm = ne_fetch8(&run);
+            const unsigned int kind = (modrm >> 3) & 7u;
+            ne_modrm(&run, modrm, &operand);
+            if (kind <= 1) {
+                const uint32_t cf = cpu->_eflags & FLAG_CF;
+                ne_put(&run, &operand, osize, ne_alu(cpu, kind == 0 ? 0u : 5u, ne_get(&run, &operand, osize), 1, osize));
+                cpu->_eflags = (cpu->_eflags & ~FLAG_CF) | cf;
+            } else if (kind == 6) {
+                rm_push(cpu, size, ne_get(&run, &operand, size));
+            } else if (kind == 2) {   /* call near r/m */
+                const uint32_t target = ne_get(&run, &operand, size);
+                rm_push(cpu, size, run.ip);
+                run.ip = target & 0xffffu;
+            } else if (kind == 4) {   /* jmp near r/m */
+                run.ip = ne_get(&run, &operand, size) & 0xffffu;
+            } else if (kind == 3 || kind == 5) {   /* call/jmp far m16:16 */
+                if (operand.reg >= 0) { ne_run_unknown(&run, at); result = -1; goto done; }
+                const uint32_t offset = rm_rd(&run, operand.linear, size);
+                const uint16_t segment = (uint16_t)rm_rd(&run, operand.linear + size, 2);
+                if (kind == 3) { rm_push(cpu, 2, x86_cs >> 4); rm_push(cpu, 2, run.ip); }
+                x86_cs = (uint32_t)segment << 4;
+                run.ip = offset & 0xffffu;
+            } else {
+                ne_run_unknown(&run, at);
+                result = -1;
+                goto done;
+            }
+            break;
+        }
+        default:
+            ne_run_unknown(&run, at);
+            result = -1;
+            goto done;
+        }
+    }
+done:
+    if (run.vga > 0) Game_DosVgaPlanarEnd();
+    return result;
+}
+#endif /* GAME_DOS_NE16 (the real-mode interpreter) */
+#endif /* GAME_DOS_NE16 || GAME_DOS_REAL16_INTERPRETER */
+
+#ifdef GAME_DOS_NE16
 /* The block of a linear address: 1 and its bounds */
 static int ne_block_at(uint32_t linear, uint32_t *start, uint32_t *end)
 {
@@ -2330,6 +3048,421 @@ static void ne_interrupt(_cpu *cpu, uint8_t number)
 }
 #endif
 
+#if defined(GAME_DOS_EMS) && !defined(GAME_DOS_NE16)
+/* ---- EMS (INT 67h) ----
+ * The part of LIM EMS 4.0 below: status, page frame, free pages, allocate,
+ * map, free, version, save and restore the map (47h, 48h and 4Eh), move or
+ * exchange a region (57h).  A program finds the driver by the device
+ * EMMXXXX0 (Game_dosfile.c) or by that name at 000Ah of the segment of
+ * INT 67h's vector (bios_init).  The page frame is plain guest memory; a map
+ * writes the page that was there back to its EMS page and reads the new one
+ * into the frame.  The pages of a handle are one run of the store, so an
+ * allocation may find no room (88h) with enough pages free. */
+#define EMS_PAGE_SIZE 0x4000u
+#define EMS_TOTAL_PAGES 160u
+#define EMS_FRAME_SEGMENT 0xe000u
+#define EMS_HANDLES 16u
+static uint8_t *ems_memory;
+static unsigned char ems_page_used[EMS_TOTAL_PAGES];
+static struct {
+    unsigned int base, pages;
+    int used;
+    int saved, saved_map[4];    /* 47h, 48h */
+} ems_handle[EMS_HANDLES];
+static int ems_physical[4] = { -1, -1, -1, -1 };
+
+static uint8_t *ems_mem(void)
+{
+    if (ems_memory == NULL) ems_memory = (uint8_t *)calloc(EMS_TOTAL_PAGES, EMS_PAGE_SIZE);
+    return ems_memory;
+}
+
+/* The frame's pages are copies of the backing store's.  A logical page may be
+ * in two physical pages at once (a loader that reads across a page boundary
+ * through pages n and n + 1, then moves on with n + 1 in both): on the card it
+ * is the same memory.  Here each physical page keeps the copy it was loaded
+ * with, and a save writes back only the bytes changed since; a page loaded
+ * while another physical page holds it takes that one's changes first. */
+static uint8_t ems_loaded[4][EMS_PAGE_SIZE];
+
+static uint8_t *ems_frame(int physical)
+{
+    return mem((EMS_FRAME_SEGMENT << 4) + (uint32_t)physical * EMS_PAGE_SIZE);
+}
+
+static void ems_save(int physical)
+{
+    uint8_t *frame, *store, *loaded;
+    unsigned int index;
+
+    if (physical < 0 || physical > 3 || ems_physical[physical] < 0) return;
+    frame = ems_frame(physical);
+    store = ems_mem() + (size_t)ems_physical[physical] * EMS_PAGE_SIZE;
+    loaded = ems_loaded[physical];
+    for (index = 0; index < EMS_PAGE_SIZE; index++) {
+        if (frame[index] != loaded[index]) store[index] = loaded[index] = frame[index];
+    }
+}
+
+static void ems_load(int physical, int page)
+{
+    int other;
+
+    ems_physical[physical] = page;
+    if (page < 0) memset(ems_frame(physical), 0, EMS_PAGE_SIZE);
+    else {
+        for (other = 0; other < 4; other++) if (other != physical && ems_physical[other] == page) ems_save(other);
+        memcpy(ems_frame(physical), ems_mem() + (size_t)page * EMS_PAGE_SIZE, EMS_PAGE_SIZE);
+    }
+    memcpy(ems_loaded[physical], ems_frame(physical), EMS_PAGE_SIZE);
+}
+
+static void ems_map(int physical, int page)
+{
+    if (ems_physical[physical] == page) return;
+    ems_save(physical);
+    ems_load(physical, page);
+}
+
+static void ems_call(Game_DosRegs *regs)
+{
+    const unsigned int function = Game_DosAH(regs);
+    (void)ems_mem();
+    switch (function) {
+    case 0x40: /* status */
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    case 0x41: /* page frame segment */
+        Game_DosSetBX(regs, (uint16_t)EMS_FRAME_SEGMENT);
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    case 0x42: { /* pages: BX free, DX in all */
+        unsigned int free_pages = 0, index;
+        for (index = 0; index < EMS_TOTAL_PAGES; index++) if (!ems_page_used[index]) free_pages++;
+        Game_DosSetBX(regs, (uint16_t)free_pages);
+        Game_DosSetDX(regs, (uint16_t)EMS_TOTAL_PAGES);
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    }
+    case 0x43: { /* allocate BX pages */
+        const unsigned int wanted = Game_DosBX(regs);
+        unsigned int start = 0, run = 0, index;
+        int handle = -1;
+        for (index = 0; index < EMS_HANDLES; index++) if (!ems_handle[index].used) { handle = (int)index; break; }
+        if (handle < 0) { Game_DosSetAX(regs, 0x8500u); return; }
+        if (wanted == 0) { Game_DosSetAX(regs, 0x8900u); return; }
+        if (wanted > EMS_TOTAL_PAGES) { Game_DosSetAX(regs, 0x8700u); return; }
+        for (index = 0; index < EMS_TOTAL_PAGES; index++) {
+            if (!ems_page_used[index]) { if (run == 0) start = index; if (++run == wanted) break; }
+            else run = 0;
+        }
+        if (run < wanted) { Game_DosSetAX(regs, 0x8800u); return; }
+        for (index = start; index < start + wanted; index++) ems_page_used[index] = 1;
+        ems_handle[handle].used = 1; ems_handle[handle].base = start; ems_handle[handle].pages = wanted;
+        ems_handle[handle].saved = 0;
+        Game_DosSetDX(regs, (uint16_t)(handle + 1));
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    }
+    case 0x44: { /* map page: AL physical, BX logical (0xFFFF unmaps), DX handle */
+        const unsigned int physical = Game_DosAL(regs);
+        const unsigned int logical = Game_DosBX(regs);
+        const unsigned int handle = Game_DosDX(regs);
+        if (physical > 3) { Game_DosSetAX(regs, 0x8b00u); return; }
+        if (logical == 0xffff) { ems_save((int)physical); ems_load((int)physical, -1); Game_DosSetAX(regs, 0x0000); return; }
+        if (handle == 0 || handle > EMS_HANDLES || !ems_handle[handle - 1].used) { Game_DosSetAX(regs, 0x8300u); return; }
+        if (logical >= ems_handle[handle - 1].pages) { Game_DosSetAX(regs, 0x8a00u); return; }
+        ems_save((int)physical);
+        ems_load((int)physical, (int)(ems_handle[handle - 1].base + logical));
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    }
+    case 0x45: { /* deallocate DX handle */
+        const unsigned int handle = Game_DosDX(regs);
+        unsigned int index, physical;
+        if (handle == 0 || handle > EMS_HANDLES || !ems_handle[handle - 1].used) { Game_DosSetAX(regs, 0x8300u); return; }
+        for (index = ems_handle[handle - 1].base; index < ems_handle[handle - 1].base + ems_handle[handle - 1].pages; index++)
+            ems_page_used[index] = 0;
+        for (physical = 0; physical < 4; physical++) {
+            if (ems_physical[physical] >= (int)ems_handle[handle - 1].base &&
+                ems_physical[physical] < (int)(ems_handle[handle - 1].base + ems_handle[handle - 1].pages)) {
+                ems_save((int)physical); ems_load((int)physical, -1);
+            }
+        }
+        ems_handle[handle - 1].used = 0;
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    }
+    case 0x46: /* version: AH = 0 (no error), AL = 4.0 in BCD */
+        Game_DosSetAX(regs, 0x0040);
+        return;
+    case 0x47: case 0x48: { /* save / restore the page map of the 4 physical pages for DX handle: an
+                             * interrupt handler maps its own pages in between */
+        const unsigned int handle = Game_DosDX(regs);
+        int physical;
+        if (handle == 0 || handle > EMS_HANDLES || !ems_handle[handle - 1].used) { Game_DosSetAX(regs, 0x8300u); return; }
+        if (function == 0x47) {
+            if (ems_handle[handle - 1].saved) { Game_DosSetAX(regs, 0x8d00u); return; }
+            for (physical = 0; physical < 4; physical++) ems_handle[handle - 1].saved_map[physical] = ems_physical[physical];
+            ems_handle[handle - 1].saved = 1;
+        } else {
+            if (!ems_handle[handle - 1].saved) { Game_DosSetAX(regs, 0x8e00u); return; }
+            for (physical = 0; physical < 4; physical++) ems_map(physical, ems_handle[handle - 1].saved_map[physical]);
+            ems_handle[handle - 1].saved = 0;
+        }
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    }
+    case 0x57: { /* move (AL 0) or exchange (AL 1) a region; DS:SI: dword length, then the source
+                  * and the destination, each a byte type (0 conventional, 1 expanded), a word
+                  * handle, a word offset and a word segment (conventional) or logical page */
+        const uint32_t desc = x86_ds + (regs->esi & 0xffffu);
+        const uint32_t length = rd16(desc) | ((uint32_t)rd16(desc + 2) << 16);
+        uint8_t *side[2];
+        unsigned int index, physical;
+        if (Game_DosAL(regs) > 1) { Game_DosSetAX(regs, 0x8f00u); return; }
+        if (length > 0x100000u) { Game_DosSetAX(regs, 0x9600u); return; }
+        /* the backing store gets the frame's pages first: they may be a side of the move */
+        for (physical = 0; physical < 4; physical++) ems_save((int)physical);
+        for (index = 0; index < 2; index++) {
+            const uint32_t at = desc + 4 + 7 * index;
+            const unsigned int handle = rd16(at + 1), offset = rd16(at + 3), segment = rd16(at + 5);
+            if (mem(at)[0] == 0) {
+                if (((uint32_t)segment << 4) + offset + length > 0x100000u) { Game_DosSetAX(regs, 0xa200u); return; }
+                side[index] = mem(((uint32_t)segment << 4) + offset);
+            }
+            else {
+                if (handle == 0 || handle > EMS_HANDLES || !ems_handle[handle - 1].used) { Game_DosSetAX(regs, 0x8300u); return; }
+                if (offset >= EMS_PAGE_SIZE) { Game_DosSetAX(regs, 0x9500u); return; }
+                if ((uint32_t)segment * EMS_PAGE_SIZE + offset + length > ems_handle[handle - 1].pages * EMS_PAGE_SIZE) {
+                    Game_DosSetAX(regs, 0x9300u);
+                    return;
+                }
+                side[index] = ems_mem() + (size_t)(ems_handle[handle - 1].base + segment) * EMS_PAGE_SIZE + offset;
+            }
+        }
+        if (Game_DosAL(regs) == 0) memmove(side[1], side[0], length);
+        else for (index = 0; index < length; index++) { const uint8_t b = side[0][index]; side[0][index] = side[1][index]; side[1][index] = b; }
+        /* a side in the frame goes to its pages, then the frame gets what the
+         * move wrote to a mapped page */
+        for (physical = 0; physical < 4; physical++) ems_save((int)physical);
+        for (physical = 0; physical < 4; physical++) if (ems_physical[physical] >= 0) ems_load((int)physical, ems_physical[physical]);
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    }
+    case 0x4e: { /* the page map as the program keeps it: AL = 0 to ES:DI, 1 from DS:SI, 2 both,
+                  * 3 AL = its size.  Here a word for each physical page, the page of the store
+                  * or 0xFFFF */
+        const unsigned int subfunction = Game_DosAL(regs);
+        const uint32_t from = x86_ds + (regs->esi & 0xffffu), to = x86_es + (regs->edi & 0xffffu);
+        uint16_t map[4];
+        int physical;
+        if (subfunction > 3) { Game_DosSetAX(regs, 0x8f00u); return; }
+        if (subfunction == 3) { Game_DosSetAX(regs, (uint16_t)sizeof(map)); return; }
+        if (subfunction != 0) {
+            for (physical = 0; physical < 4; physical++) {
+                map[physical] = rd16(from + 2u * (unsigned int)physical);
+                if (map[physical] != 0xffffu && map[physical] >= EMS_TOTAL_PAGES) { Game_DosSetAX(regs, 0xa300u); return; }
+            }
+        }
+        if (subfunction != 1)
+            for (physical = 0; physical < 4; physical++) wr16(to + 2u * (unsigned int)physical, (uint16_t)ems_physical[physical]);
+        if (subfunction != 0)
+            for (physical = 0; physical < 4; physical++) ems_map(physical, map[physical] == 0xffffu ? -1 : (int)map[physical]);
+        Game_DosSetAX(regs, 0x0000);
+        return;
+    }
+    default:
+        Game_DosSetAX(regs, 0x8400u); /* function not supported */
+        return;
+    }
+}
+
+#endif /* GAME_DOS_EMS */
+
+#if defined(GAME_DOS_XMS) && !defined(GAME_DOS_NE16)
+/* ---- XMS (extended memory) ----
+ * The part of XMS 3.0 below: version, free memory, allocate, free, move, lock,
+ * information of a handle, and the state of A20 (the guest memory always has
+ * the 64 KiB above the megabyte).  No HMA, no upper memory blocks.  The program
+ * calls it through the entry point INT 2Fh AX=4310h gives: a far address in
+ * the upper memory area that x86_dispatch16 serves (xms_call, a far return).
+ * The blocks are memory of the host: a program reaches them by the move only,
+ * not at the linear address a lock gives. */
+#define XMS_TOTAL_KB 8192u
+#define XMS_PAD 0x10000u   /* zeroed bytes before the block space (a wrapped offset can reach here) */
+#define XMS_HANDLES 64u
+static uint8_t *xms_memory;
+static struct { unsigned int offset_kb, size_kb, locks; int used; } xms_handle[XMS_HANDLES];
+static unsigned int xms_a20_global, xms_a20_local;
+
+static uint8_t *xms_mem(void)
+{
+    if (xms_memory == NULL)
+        xms_memory = (uint8_t *)calloc((size_t)XMS_TOTAL_KB * 1024u + 2u * (size_t)XMS_PAD, 1);
+    return xms_memory != NULL ? xms_memory + XMS_PAD : NULL;
+}
+
+/* The gaps between the blocks: the offset of the first that holds want KB, or
+ * XMS_TOTAL_KB; *largest and *total (KB) of all of them */
+static unsigned int xms_find(unsigned int want, unsigned int *largest, unsigned int *total)
+{
+    unsigned int at = 0, found = XMS_TOTAL_KB;
+
+    *largest = *total = 0;
+    while (at < XMS_TOTAL_KB) {
+        unsigned int next = XMS_TOTAL_KB, after = XMS_TOTAL_KB, index;
+        for (index = 0; index < XMS_HANDLES; index++) {
+            if (!xms_handle[index].used || xms_handle[index].offset_kb < at || xms_handle[index].offset_kb >= next) continue;
+            next = xms_handle[index].offset_kb;
+            after = next + xms_handle[index].size_kb;
+        }
+        if (next - at > *largest) *largest = next - at;
+        *total += next - at;
+        if (found == XMS_TOTAL_KB && next > at && next - at >= want) found = at;
+        at = after;
+    }
+    return found;
+}
+
+static int xms_valid(unsigned int handle)
+{
+    return handle != 0 && handle <= XMS_HANDLES && xms_handle[handle - 1].used;
+}
+
+static void xms_done(_cpu *cpu)
+{
+    cpu->_eax = (cpu->_eax & 0xffff0000u) | 1u;
+}
+
+static void xms_error(_cpu *cpu, unsigned int code)
+{
+    cpu->_eax &= 0xffff0000u;
+    cpu->_ebx = (cpu->_ebx & 0xffffff00u) | code;
+}
+
+static uint32_t xms_rd32(uint32_t address)
+{
+    return (uint32_t)rd16(address) | ((uint32_t)rd16(address + 2) << 16);
+}
+
+static uint8_t *xms_block_ptr(unsigned int handle, uint32_t offs16, uint32_t count)
+{
+    if (handle == 0) {
+        const uint32_t linear = ((offs16 >> 16) << 4) + (offs16 & 0xffffu);
+        return (uint64_t)linear + count > REAL_MEMORY_END ? NULL : mem(linear);
+    }
+    if (!xms_valid(handle)) return NULL;
+    {
+        /* A real XMS driver adds the offset to the block's 32-bit linear
+         * address; a negative offset such as 0xFFFFFFD2 therefore reaches a
+         * few bytes before the block, not 4 GB ahead.  Extended memory begins
+         * at 0x100000 here, and xms_mem() points at that address. */
+        const uint32_t base = 0x100000u + xms_handle[handle - 1].offset_kb * 1024u;
+        const int64_t diff = (int64_t)(uint32_t)(base + offs16) - 0x100000;
+        uint8_t *m = xms_mem();
+        if (m == NULL) return NULL;
+        if (diff < -(int64_t)XMS_PAD) return NULL;
+        if (diff + (int64_t)count > (int64_t)XMS_TOTAL_KB * 1024) return NULL;
+        return m + diff;
+    }
+}
+
+static void xms_call(_cpu *cpu)
+{
+    const unsigned int handle = cpu->_edx & 0xffffu;
+    unsigned int largest, total;
+
+    switch ((cpu->_eax >> 8) & 0xffu) {
+    case 0x00: /* version: AX of XMS, BX of the driver, DX = 0: no HMA */
+        cpu->_eax = (cpu->_eax & 0xffff0000u) | 0x0300u;
+        cpu->_ebx = (cpu->_ebx & 0xffff0000u) | 0x0300u;
+        cpu->_edx &= 0xffff0000u;
+        return;
+    case 0x01: case 0x02: /* the HMA: there is none */
+        xms_error(cpu, 0x90);
+        return;
+    case 0x03: xms_a20_global = 1; xms_done(cpu); return;
+    case 0x04: xms_a20_global = 0; xms_done(cpu); return;
+    case 0x05: xms_a20_local++; xms_done(cpu); return;
+    case 0x06: if (xms_a20_local != 0) xms_a20_local--; xms_done(cpu); return;
+    case 0x07: /* A20: AX = its state */
+        cpu->_eax = (cpu->_eax & 0xffff0000u) | (xms_a20_global || xms_a20_local != 0 ? 1u : 0u);
+        cpu->_ebx &= 0xffffff00u;
+        return;
+    case 0x08: /* free memory: AX the largest block, DX all of it (KB) */
+        xms_find(1, &largest, &total);
+        cpu->_eax = (cpu->_eax & 0xffff0000u) | largest;
+        cpu->_edx = (cpu->_edx & 0xffff0000u) | total;
+        cpu->_ebx = (cpu->_ebx & 0xffffff00u) | (total == 0 ? 0xa0u : 0u);
+        return;
+    case 0x09: { /* allocate DX KB */
+        const unsigned int kb = cpu->_edx & 0xffffu;
+        const unsigned int offset = kb != 0 ? xms_find(kb, &largest, &total) : XMS_TOTAL_KB;
+        unsigned int index;
+        if (offset == XMS_TOTAL_KB || xms_mem() == NULL) { xms_error(cpu, 0xa0); return; }
+        for (index = 0; index < XMS_HANDLES && xms_handle[index].used; index++) {}
+        if (index == XMS_HANDLES) { xms_error(cpu, 0xa1); return; }
+        xms_handle[index].used = 1;
+        xms_handle[index].offset_kb = offset;
+        xms_handle[index].size_kb = kb;
+        xms_handle[index].locks = 0;
+        cpu->_edx = (cpu->_edx & 0xffff0000u) | (index + 1);
+        xms_done(cpu);
+        return;
+    }
+    case 0x0a: /* free the block of DX */
+        if (!xms_valid(handle)) { xms_error(cpu, 0xa2); return; }
+        if (xms_handle[handle - 1].locks != 0) { xms_error(cpu, 0xab); return; }
+        xms_handle[handle - 1].used = 0;
+        xms_done(cpu);
+        return;
+    case 0x0b: { /* move: DS:SI: dword length, then the source and the destination, each a word
+                  * handle (0: conventional memory) and a dword offset (or offset, segment) */
+        const uint32_t block = x86_ds + (cpu->_esi & 0xffffu);
+        const uint32_t count = xms_rd32(block);
+        uint8_t *source, *destination;
+        if (count == 0) { xms_done(cpu); return; }
+        source = xms_block_ptr(rd16(block + 4), xms_rd32(block + 6), count);
+        destination = xms_block_ptr(rd16(block + 10), xms_rd32(block + 12), count);
+        if (source == NULL) { xms_error(cpu, 0xa3); return; }
+        if (destination == NULL) { xms_error(cpu, 0xa5); return; }
+        memmove(destination, source, count);
+        xms_done(cpu);
+        return;
+    }
+    case 0x0c: /* lock: DX:BX = the linear address of the block */
+        if (!xms_valid(handle)) { xms_error(cpu, 0xa2); return; }
+        {
+            const uint32_t address = 0x100000u + xms_handle[handle - 1].offset_kb * 1024u;
+            xms_handle[handle - 1].locks++;
+            cpu->_ebx = (cpu->_ebx & 0xffff0000u) | (address & 0xffffu);
+            cpu->_edx = (cpu->_edx & 0xffff0000u) | (address >> 16);
+        }
+        xms_done(cpu);
+        return;
+    case 0x0d: /* unlock */
+        if (!xms_valid(handle)) { xms_error(cpu, 0xa2); return; }
+        if (xms_handle[handle - 1].locks == 0) { xms_error(cpu, 0xaa); return; }
+        xms_handle[handle - 1].locks--;
+        xms_done(cpu);
+        return;
+    case 0x0e: { /* the block of DX: BH its locks, BL the free handles, DX its size (KB) */
+        unsigned int unused = 0;
+        if (!xms_valid(handle)) { xms_error(cpu, 0xa2); return; }
+        for (unsigned int index = 0; index < XMS_HANDLES; index++) if (!xms_handle[index].used) unused++;
+        cpu->_ebx = (cpu->_ebx & 0xffff0000u) | ((xms_handle[handle - 1].locks & 0xffu) << 8) | unused;
+        cpu->_edx = (cpu->_edx & 0xffff0000u) | xms_handle[handle - 1].size_kb;
+        xms_done(cpu);
+        return;
+    }
+    default:
+        xms_error(cpu, 0x80);
+        return;
+    }
+}
+#endif /* GAME_DOS_XMS */
+
 /* ---- INT n ---- */
 
 #ifndef GAME_DOS_NE16
@@ -2346,17 +3479,47 @@ static void interrupt16(_cpu *cpu, uint8_t number)
     if (trace16()) fprintf(stderr, "real16: int %02x ax=%04x bx=%04x cx=%04x dx=%04x ds=%04x es=%04x\n",
                            number, Game_DosAX(&regs), Game_DosBX(&regs), Game_DosCX(&regs), Game_DosDX(&regs), ds, es);
 
+    {
+        /* a BIOS vector the program moved (a timer handler that speeds the
+         * PIT up keeps the old INT 8 at another vector and calls it at the
+         * BIOS's own rate): the service of the vector it came from.  The
+         * BIOS's tick is the runtime's (Game_Dos16CallInterrupt): the old
+         * INT 8 has nothing left to do. */
+        const unsigned int moved = (unsigned int)rd16(number * 4u) - BIOS_VECTOR_OFFSET;
+        if (moved < 256u && moved != number) {
+            if (moved == 0x08) return;
+            number = (uint8_t)moved;
+        }
+    }
+
     switch (number) {
     case 0x21:
         done = dos21(&regs, (uint32_t)ds << 4, &es);
         break;
     case 0x2f:
+#ifdef GAME_DOS_XMS
+        if (Game_DosAX(&regs) == 0x4300) {   /* an XMS driver is there */
+            Game_DosSetAL(&regs, 0x80);
+            done = 1;
+            break;
+        }
+        if (Game_DosAX(&regs) == 0x4310) {   /* ES:BX its entry point */
+            Game_DosSetBX(&regs, 0x0000);
+            es = XMS_ENTRY_SEGMENT;
+            done = 1;
+            break;
+        }
+#endif
         done = Game_DosCdCall(&regs, es);
         if (!done) { Game_DosSetAL(&regs, 0); done = 1; }
         break;
     case 0x67:
+#ifdef GAME_DOS_EMS
+        ems_call(&regs);
+#else
         /* no EMS */
         regs.eax = (regs.eax & 0xffff00ffu) | 0x8400u;
+#endif
         done = 1;
         break;
     case 0x11:
@@ -2479,6 +3642,10 @@ static void bios_init(void)
         wr16(vector * 4u, (uint16_t)(BIOS_VECTOR_OFFSET + vector));
         wr16(vector * 4u + 2, BIOS_SEGMENT);
     }
+#ifdef GAME_DOS_EMS
+    /* the name of the EMS driver, in the segment of INT 67h's vector */
+    memcpy(mem((BIOS_SEGMENT << 4) + 0x0a), "EMMXXXX0", 8);
+#endif
     memset(mem(0x400), 0, 0x100);
     wr16(0x410, 0x0021);        /* equipment */
     wr16(0x413, 640);           /* memory in KiB */
@@ -2624,6 +3791,17 @@ uint32_t Game_Dos16Start(void *cpu_pointer)
     for (uint32_t index = 0; index < count; index++) {
         const uint32_t site = (base << 4) + (W(relocs + 4 * index + 2) << 4) + W(relocs + 4 * index);
         wr16(site, (uint16_t)(rd16(site) + base));
+    }
+    /* the PSP, just below the image (DOS_PSP_ADDRESS of Game_dosmem.h): INT 20h,
+     * the top of the memory given to the program, and no environment.  Only when
+     * the image reaches the environment behind the PSP (a program loaded right
+     * above it): a program loaded higher keeps the PSP and the environment
+     * Game_dosmain.c made, whose pointer its start-up may read. */
+    if ((base << 4) < DOS_PSP_ADDRESS + 0x200u) {
+        memset(mem(DOS_PSP_ADDRESS), 0, 0x100u);
+        wr16(DOS_PSP_ADDRESS + 0x00, 0x20cdu);
+        wr16(DOS_PSP_ADDRESS + 0x02, (uint16_t)TOP_SEGMENT);
+        wr16(DOS_PSP_ADDRESS + 0x2c, 0x0000u);
     }
 
     /* DS = ES = the PSP; SS:SP; the PSP's block is all the memory */

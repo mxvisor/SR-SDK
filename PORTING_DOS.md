@@ -64,6 +64,9 @@ and `exe_dis.py`, and identify the game loop or initialization routine from
 its callers and behavior. Use the address and hash of the exact selected image,
 not the first file named `GAME.EXE`.
 
+SR tells the formats apart by the file's signatures. A real-mode MZ and a 16-bit
+protected-mode NE need more keys and other checks than an LE: section 12.
+
 ## 4. SR's first run: `scons stage=recomp`
 
 SR writes `build/recomp/<module>/llasm/sr.err`. An error names the object and the offset in it in
@@ -371,6 +374,71 @@ device.
   that pumps the events) is closed by that thread before it ends: `SDL_Quit` later reaches a looper
   that is gone, and the process aborts on the way out.
 
+## 12. Real-mode and 16-bit programs (MZ, NE)
+
+SR reads an MZ with 16-bit code and no extender (`frontends/mz`) and an NE of a 16-bit extender such
+as Borland's RTM (`frontends/ne`). The translated code keeps the segment registers, and every address
+is `segment * 16 + offset` (the base of the selector's descriptor in an NE). `loc_X` is the linear
+address with the image loaded at its segment.
+
+**The setup.** The keys are described in full in the
+[DOS runtime's table](runtime/dos/README.md#what-a-dos-game-provides); the minimum is
+
+| Where | An MZ | An NE |
+|---|---|---|
+| `game/Game_hooks.h` | `GAME_DOS_REAL16`, `GAME_DOS_REAL16_EXE`, `GAME_DOS_REAL16_SEGMENT` | `GAME_DOS_REAL16`, `GAME_DOS_NE16`, `GAME_GUEST_LOW_MEMORY()` |
+| `SR.cfg` | `real_mode_load_segment`, the same segment (0x1020 when the key is absent) | `ne_load_base` for another base than 0x110000 |
+| `game/llasm/extern.llinc` | `funcv SR_CheckTimer`, `include dos.llinc`, `include real16.llinc` | the same |
+
+Further keys of `SR.cfg`, for a program that needs them: `real_mode_vga = yes` (plain moves that draw in
+the VGA planes go to the runtime), `real_mode_unreal = yes` with `real_mode_selector = SELECTOR, BASE`
+(32-bit addresses beyond the megabyte).
+
+`GAME_DOS_EMS` and `GAME_DOS_XMS` are off by default. Turn one on only for a program that ends or
+refuses to start without it ("EMS allocation error"): one that works without may take another path.
+A jump to FFFF:0000 (the restart of the machine) ends the port.
+
+**Read `sr.err` even when the build passes.** In 32-bit code an instruction SR cannot write is an error.
+In 16-bit code it is mostly data taken for code, so SR warns in `build/recomp/<module>/llasm/sr.err` and
+goes on:
+
+| Warning | What the port does there |
+|---|---|
+| `untranslated instruction - 0x...` | the instruction is a comment; reaching it goes to the runtime by its address, as a miss below |
+| `no code for loc_X, which the program jumps to` | the jump goes to the runtime by its address |
+| `the region ... ends at ... (overlapping code)` | two decodings of the same bytes; one of them is usually data |
+| `the bounds check of bound is left out` | no INT 5 when the index is out of range |
+| `self-modifying code: SR keeps the static bytes of 0x...` | what the program writes there has no effect |
+
+Look at the bytes of each. Data goes into `fixup_do_not_interpret_as_code.sci`; real code needs a fix
+in SR or a line of `instruction_replacements.sci`. Both files, and the one below, are in
+`game/recomp/<module>/<variant>/llasm/`.
+
+**Code that no jump leads to.** SR follows calls, relocated far pointers and switch tables. A procedure
+called only through a near pointer in memory (a handler set with INT 21h AH=25h, the table of the C
+library's start-up, an object's methods) has to be named in `code_entry_points.sci`, one `loc_X` a
+line, `;` before a comment. The log names each when the game reaches it:
+
+- `no translated code at XXXXX; an entry of the program's SR input is missing`: the call is dropped, and
+  the game goes on without it;
+- `no translated code at XXXXX (CS:IP): interpreted`: with `GAME_DOS_REAL16_INTERPRETER` the procedure
+  runs on an interpreter until it reaches translated code.
+
+Add the address, rebuild, and play until no line is left. The interpreter is a net for the ones not
+found yet, not a replacement of the list: it is slower, and it stops at an `int`. It is not
+`GAME_DOS_REALMODE` (section 9) either, which runs a real-mode driver from a file for a protected-mode
+game. `$<PREFIX>_TRACE_REAL16` logs the interrupts and the vectors the program sets, which shows its
+handlers.
+
+**Tools.** `exe_dis.py`, `leparse.py` and `sr_llcode.py` read no MZ; `neparse.py` lists the segments,
+imports, relocations and entries of an NE. For the bytes of an MZ, cut the header off (the word at 8 of
+the file, in paragraphs) and give `objdump` the load address, here segment 1000h:
+
+    tail -c +$((HEADER_PARAGRAPHS * 16 + 1)) GAME.EXE > image.bin
+    objdump -D -b binary -m i8086 -M intel --adjust-vma=0x10000 --start-address=0x<X> --stop-address=0x<Y> image.bin
+
+16-bit code returns flags through a `ret` in silence more often than 32-bit code does: see section 7.
+
 ## Traps, in short
 
 | Symptom | Cause |
@@ -392,4 +460,6 @@ device.
 | `the handler at 0x... is not translated code` for the card's IRQ, the sound underruns | the handler is code in the data object: one in llasm in its place (§9) |
 | a quick tap, or a tap with another key held, is lost | how the game's INT 9 handler keeps the keys; `GAME_DOS_KBD_MIN_HOLD_MS` (§10) |
 | the joystick stays against an edge, the game's calibration helps | a calibration file of the disc, for the hardware of its time: one for the port's scale in `extra_files=` (§6) |
+| `no translated code at XXXXX` in a 16-bit program | a procedure called through a pointer: `code_entry_points.sci` (section 12) |
+| a 16-bit program does nothing at one place, the build was clean | an instruction SR left out: the warnings of `sr.err` (section 12) |
 | data among the `mov`/`daddr` candidates | strings, constants, a chained handler's old vector, jump-table entries: look at the bytes |

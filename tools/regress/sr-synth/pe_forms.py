@@ -69,6 +69,11 @@ def forms():
                     if x != y:
                         emit(m, x, y)
 
+    # a register with itself: no operation, of the flags read later only DF is not written in between
+    for m in ['or', 'and', 'test']:
+        for x in ['eax', 'ax', 'al', 'ah']:
+            out.append('%s %s, %s\n    cmp eax, ebx\n    pushfd\n    pop eax' % (m, x, x))
+
     # shifts and rotations by 1, an immediate and cl
     for m in ['rol', 'ror', 'rcl', 'rcr', 'shl', 'shr', 'sar']:
         for a in ['r32', 'm32', 'r16', 'm16', 'r8', 'm8']:

@@ -27,6 +27,7 @@
 #define _GAME_DOSMEM_H_INCLUDED_
 
 #include <stdint.h>
+#include "Game_hooks.h"
 
 /* DOS conventional memory for a DOS4GW game: the PSP, the blocks DPMI 0100h
  * hands out, the real-mode buffers the interrupt services read, and the VGA
@@ -45,7 +46,21 @@
  * right as it is; where SR drops the segment of an access, the code loads
  * Game_DosMemLastBlock, the guest address of the latest block. */
 
+/* A real-mode program loaded at 0x1000 has its image at 0x10000, so its PSP
+ * sits one segment below, at 0xFF00, and the image does not overwrite it: the
+ * PSP's 0x100 bytes are there (the program's startup reads PSP:0x02, the top
+ * of the memory it was given, and the game checks it).  A real-mode program
+ * loaded higher (0x1020: 0x10200) keeps its PSP at 0x10000; an NE (16-bit
+ * protected mode, GAME_DOS_NE16) does too. */
+#if defined(GAME_DOS_REAL16) && !defined(GAME_DOS_NE16)
+#if (GAME_DOS_REAL16_SEGMENT << 4) == 0x10000u
+#define DOS_PSP_ADDRESS 0xFF00u
+#else
 #define DOS_PSP_ADDRESS 0x10000u
+#endif
+#else
+#define DOS_PSP_ADDRESS 0x10000u
+#endif
 #define DOS_MEMORY_END 0xA0000u
 #define DOS_VGA_ADDRESS 0xA0000u
 #define DOS_VGA_SIZE 0x10000u

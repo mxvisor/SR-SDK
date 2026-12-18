@@ -500,6 +500,33 @@ static void install_flip(void)
     Display_Flip_Procedure = &flip_planar;
 }
 
+#ifdef GAME_DOS_VGA_DEFAULT_PALETTE
+/* The beginning of the palette a VGA BIOS installs when it sets a mode: the
+ * standard 16 EGA/VGA colours; the higher entries are a grey ramp here, not the
+ * BIOS's 216-colour table.  Enough for a game that draws with the first 16
+ * default colours and never programs the DAC itself (its copy-protection
+ * screen, its text).  The full table is still to do. */
+static void dac_default(void)
+{
+    static const uint8_t colors[16][3] = {
+        {0,0,0},{0,0,42},{0,42,0},{0,42,42},{42,0,0},{42,0,42},{42,21,0},{42,42,42},
+        {21,21,21},{21,21,63},{21,63,21},{21,63,63},{63,21,21},{63,21,63},{63,63,21},{63,63,63}
+    };
+    unsigned int index;
+
+    for (index = 0; index < 16; index++) {
+        dac[index][0] = colors[index][0]; dac[index][1] = colors[index][1]; dac[index][2] = colors[index][2];
+        Set_Palette_Value(index, dac_level_to_8bit(dac[index][0]),
+                          dac_level_to_8bit(dac[index][1]), dac_level_to_8bit(dac[index][2]));
+    }
+    for (index = 16; index < 256; index++) {
+        const uint8_t level = (uint8_t)((index - 16) * 63u / 239u);
+        dac[index][0] = dac[index][1] = dac[index][2] = level;
+        Set_Palette_Value(index, dac_level_to_8bit(level), dac_level_to_8bit(level), dac_level_to_8bit(level));
+    }
+}
+#endif
+
 void Game_DosVgaSetMode(uint8_t mode, int clear)
 {
     static const uint8_t ega_palette[16] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x14, 0x07,
@@ -525,6 +552,9 @@ void Game_DosVgaSetMode(uint8_t mode, int clear)
         vbe_mode = -1;
         if (clear) memset(Game_FrameBuffer, 0, DOS_VGA_SIZE);
         if (planes_lock != NULL) SDL_UnlockMutex(planes_lock);
+#ifdef GAME_DOS_VGA_DEFAULT_PALETTE
+        dac_default();
+#endif
         retrace_update();
         return;
     }

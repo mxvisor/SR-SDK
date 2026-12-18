@@ -44,6 +44,7 @@
 #include "Game_vfs.h"
 #include "virtualfs.h"
 #include "Game_dosfile.h"
+#include "Game_hooks.h"
 
 #define MAX_FIND_RESULTS 256
 
@@ -94,7 +95,10 @@ static void store32(uint8_t *pointer, uint32_t value)
 static int device_handle(const char *path)
 {
     static const struct { const char *name; int handle; } devices[] = {
-        { "CON", GAME_HANDLE_CON }, { "NUL", GAME_HANDLE_NUL }
+        { "CON", GAME_HANDLE_CON }, { "NUL", GAME_HANDLE_NUL },
+#ifdef GAME_DOS_EMS
+        { "EMMXXXX0", GAME_HANDLE_NUL }   /* the EMS driver: a program opens it to see that it is there */
+#endif
     };
     if (path == NULL) return 0;
     for (unsigned int index = 0; index < sizeof(devices) / sizeof(devices[0]); index++) {

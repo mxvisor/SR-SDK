@@ -550,13 +550,16 @@ static int dos_call(Game_DosRegs *regs)
          * it stays taken (DPMI 0101h, with the segment in DX, frees). */
         break;
     case 0x44:
-        /* IOCTL.  The standard handles are the console, everything else a
-         * file: AL = 0 gives DX = the device information (bit 7: a device,
-         * bits 0 and 1: standard input and output), 6 and 7 the input and
-         * output status (ready). */
+        /* IOCTL.  The standard handles and CON opened by name are the
+         * console, NUL (and EMMXXXX0 with GAME_DOS_EMS, Game_dosfile.c) the
+         * null device, everything else a file: AL = 0 gives DX = the
+         * device information (bit 7: a device, bits 0 and 1: standard input
+         * and output, bit 2: the null device), 6 and 7 the input and output
+         * status (ready).  A check for EMS looks for bit 7 of EMMXXXX0. */
         switch (Game_DosAL(regs)) {
         case 0x00:
-            Game_DosSetDX(regs, Game_DosBX(regs) <= 2 ? 0x80d3u : 0x0002u);
+            Game_DosSetDX(regs, Game_DosBX(regs) <= 2 || Game_DosBX(regs) == GAME_HANDLE_CON ? 0x80d3u
+                              : Game_DosBX(regs) == GAME_HANDLE_NUL ? 0x8084u : 0x0002u);
             break;
         case 0x01:
             break;

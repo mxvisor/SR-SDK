@@ -107,6 +107,10 @@ static int gl_create(void)
 
 static void gl_flip(void)
 {
+    if (!Game_Window || gl_texture == 0)
+        return;                     /* not created (yet): nothing to show */
+    if (Render_Width <= 0 || Render_Height <= 0)
+        return;                     /* bad surface during a mode change */
     glBindTexture(GL_TEXTURE_2D, gl_texture);
     if (gl_width != (int)Render_Width || gl_height != (int)Render_Height)
     {
@@ -205,6 +209,9 @@ static void Set_Palette_Value2(uint32_t index, uint32_t r, uint32_t g, uint32_t 
 static void Flip_8_to_32(const uint8_t *src, uint32_t *dst)
 {
     int counter;
+
+    if (Render_Width <= 0 || Render_Height <= 0)
+        return;
 
     for (counter = Render_Width * Render_Height; counter != 0; counter-=8)
     {
