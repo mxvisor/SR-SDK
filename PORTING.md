@@ -278,6 +278,9 @@ Do not assume every relocation target is code. A table decoded as instructions
 can produce a successful build and silently corrupt the game's data. Review
 candidate lists and use the checks described in the platform guide and
 [analysis README](tools/analysis/README.md).
+For Win32 function pointers stored in globals, including tracing an indirect
+call and separating its target from nearby data in an executable section, see
+[the PE indirect-call guide](PORTING_WIN32.md#trace-indirect-calls-through-data-held-function-pointers).
 
 ### Decide which layer needs a code change
 

@@ -117,8 +117,10 @@ Other useful corrections are:
   non-returning import, mark the thunk's verified address so SR does not
   decode padding or the next routine as fall-through code. Add only targets
   whose no-return behavior is established from the PE code and import.
-- `fixup_do_not_interpret_as_code.sci` when a relocation or code-looking
-  region is actually data.
+- `fixup_do_not_interpret_as_code.sci` when SR is accepting a relocation target
+  as code even though the target is data. It lists individual `loc_X` addresses;
+  SR reads only the address and ignores any trailing text (a `,length` after it
+  is not a range), and the list is not a general instruction-decoding stop.
 
 Re-run `scons stage=recomp` or `scons stage=gen` after each input change.
 Use `scons stage=gen` to inspect compacted output and
@@ -278,7 +280,11 @@ Do not treat every relocation or address-looking value as a procedure:
 - `fixup_interpret_as_code.sci` tells SR to decode an address as code.
 - `code_entry_points.sci` identifies procedure entry points reached through
   pointers, such as callbacks or verified function-table targets.
-- `fixup_do_not_interpret_as_code.sci` identifies bytes that must remain data.
+- `fixup_do_not_interpret_as_code.sci` excludes individual addresses from
+  being accepted as code targets through fixup analysis. SR reads only the
+  `loc_X` address of each line and ignores any trailing text (a `,length` is
+  not a range); the list does not prevent SR from reaching bytes through
+  control flow.
 
 GUIDs/IIDs, strings, constants and tables can live in executable PE sections.
 Putting such an address in a code-entry list can make SR replace data bytes
@@ -289,6 +295,46 @@ classification change by exercising the API that reads the data. Use the
 [SR code-coverage guidance](#2-check-pe-relocations-and-code-coverage) and
 `tools/analysis/sr_codecheck.py` when reviewing hand-maintained
 `fixup_interpret_as_code.sci`.
+
+### Trace indirect calls through data-held function pointers
+
+A real function can be missed when the executable writes its address to a
+global variable and later calls through that variable, for example:
+
+```asm
+mov  edx, function_address
+mov  dword ptr [function_pointer], edx
+; ...
+call dword ptr [function_pointer]
+```
+
+Follow both sides of the pointer: find the stores to the global, the thunk or
+call site that reads it, and the original guest address ultimately called.
+Confirm the target is a function from its bytes, callers and return behavior;
+do not infer that from the crash address alone. In generated llasm, check
+whether SR emitted the target as a data label (for example, through
+`get_addr_to_int32(dlabel)`) rather than as translated code. If it is a
+verified function that SR missed because it is reached only indirectly, add
+the target address—not the pointer variable or the data table—to
+`code_entry_points.sci`.
+
+Adding a missing entry point can expose another code/data classification
+problem in the same executable section. A numeric lookup table may be adjacent
+to runtime code and its bytes can decode as unsupported instructions if SR
+mistakes them for code. Inspect the original bytes and SR's reported path before
+classifying anything:
+
+- If a relocation target into the table is being mistaken for code, add only
+  the verified table address or addresses to
+  `fixup_do_not_interpret_as_code.sci`.
+- If SR reaches the bytes by following a branch or fall-through, that
+  fixup list will not stop the decode. Find and correct the control-flow or
+  code-boundary assumption instead; do not mark a guessed span as data.
+
+After each change, rerun `scons stage=recomp`, then `scons stage=gen` if SR
+completes. Inspect the generated procedure and the code that stores the
+function pointer: it must reference translated code, while the table must
+remain data. Then rebuild and exercise the route that makes the indirect call.
 
 ### Preserve the callback address representation
 
