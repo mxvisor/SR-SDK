@@ -31,10 +31,14 @@
 #   DOS_CONF               DOSBox: optional lines for [dosbox]/[cpu] sections (a full text)
 #   WIN_EXE        Wine: the exe, relative to the data directory
 #   WINE_NAME      Wine, optional: the prefix under ~/.cache (default dos-recomp-wine)
-#   WINE_DESKTOP   Wine, optional: WxH, the game runs in a virtual desktop of that size (a
-#                  game that changes the display mode: Xvfb has no other mode).  The prefix's
-#                  setting: every run sets it or removes it (the per-exe AppDefaults one
-#                  is not honoured by Wine 11)
+#   WINE_DESKTOP   Wine, optional: WxH, the game runs in a virtual desktop of that size.
+#                  A run in a window uses one by default (100x100, not a display mode
+#                  a game asks for): it is a window, and Wine resizes it to the display
+#                  mode the game sets (an equal size would leave Wine's desktop window
+#                  as it is).  Headless keeps the Xvfb screen (a game that changes the
+#                  display mode: Xvfb has no other mode).  The prefix's setting: every
+#                  run sets it or removes it (the per-exe AppDefaults one is not
+#                  honoured by Wine 11)
 #   WINE_CPUS      Wine, optional: the CPUs for taskset -c (a game that hangs on many cores)
 #   WINE_REG       Wine, optional: an array of 'KEY|NAME|TYPE|DATA', registry values set
 #                  before the start, in the 32-bit view (a 32-bit game's), e.g. the
@@ -243,7 +247,9 @@ run_orig_wine() {
     exit 1
   fi
   export WINEPREFIX="$prefix" WINEDEBUG="${WINEDEBUG:--all}"
-  local ovr="mscoree=d;mshtml=d"
+  # The setup's reg calls must not start explorer in the (fullscreen, Wine 11)
+  # virtual desktop the previous run left in the registry.
+  local ovr="mscoree=d;mshtml=d" reg_ovr="mscoree=d;mshtml=d;explorer.exe=d"
   if [ ! -d "$WINEPREFIX/dosdevices" ]; then
     echo "Creating the Wine prefix: $WINEPREFIX"
     WINEDLLOVERRIDES="$ovr" wineboot -u >/dev/null 2>&1 || true
@@ -256,8 +262,8 @@ run_orig_wine() {
     rm -f "$WINEPREFIX/dosdevices/d::"
     # the disc is read-only: a fuse-overlayfs mount with no upper layer (below)
     ln -sfn "$(realpath -m "$WRITE_ROOT/orig-wine/disc")" "$WINEPREFIX/dosdevices/d:"
-    if ! WINEDLLOVERRIDES="$ovr" wine reg query 'HKLM\Software\Wine\Drives' /v 'd:' 2>/dev/null | grep -qi cdrom; then
-      WINEDLLOVERRIDES="$ovr" wine reg add 'HKLM\Software\Wine\Drives' /v 'd:' /t REG_SZ /d cdrom /f >/dev/null 2>&1 || true
+    if ! WINEDLLOVERRIDES="$reg_ovr" wine reg query 'HKLM\Software\Wine\Drives' /v 'd:' 2>/dev/null | grep -qi cdrom; then
+      WINEDLLOVERRIDES="$reg_ovr" wine reg add 'HKLM\Software\Wine\Drives' /v 'd:' /t REG_SZ /d cdrom /f >/dev/null 2>&1 || true
     fi
     echo "D: = $CD (cdrom)"
     _orig_cdaudio "$(ls "$GAME_REPO"/build/cd/*.cue 2>/dev/null | head -1)"
@@ -268,14 +274,19 @@ run_orig_wine() {
   local entry rkey rname rtype rdata
   for entry in ${WINE_REG[@]+"${WINE_REG[@]}"}; do
     IFS='|' read -r rkey rname rtype rdata <<< "$entry"
-    WINEDLLOVERRIDES="$ovr" wine reg add "$rkey" /v "$rname" /t "$rtype" /d "$rdata" /f /reg:32 >/dev/null 2>&1 ||
+    WINEDLLOVERRIDES="$reg_ovr" wine reg add "$rkey" /v "$rname" /t "$rtype" /d "$rdata" /f /reg:32 >/dev/null 2>&1 ||
       echo "wine reg add $rkey $rname failed" >&2
   done
+  # In a window the game would take the whole screen (or change its mode); a
+  # virtual desktop is a window, and Wine follows the mode the game sets there.
+  if [ "$HEADLESS" -eq 0 ] && [ -z "${WINE_DESKTOP:-}" ]; then
+    WINE_DESKTOP=100x100
+  fi
   if [ -n "${WINE_DESKTOP:-}" ]; then
-    WINEDLLOVERRIDES="$ovr" wine reg add 'HKCU\Software\Wine\Explorer' /v Desktop /d "$ENVP" /f >/dev/null 2>&1
-    WINEDLLOVERRIDES="$ovr" wine reg add 'HKCU\Software\Wine\Explorer\Desktops' /v "$ENVP" /d "$WINE_DESKTOP" /f >/dev/null 2>&1
-  elif WINEDLLOVERRIDES="$ovr" wine reg query 'HKCU\Software\Wine\Explorer' /v Desktop >/dev/null 2>&1; then
-    WINEDLLOVERRIDES="$ovr" wine reg delete 'HKCU\Software\Wine\Explorer' /v Desktop /f >/dev/null 2>&1 || true
+    WINEDLLOVERRIDES="$reg_ovr" wine reg add 'HKCU\Software\Wine\Explorer' /v Desktop /d "$ENVP" /f >/dev/null 2>&1
+    WINEDLLOVERRIDES="$reg_ovr" wine reg add 'HKCU\Software\Wine\Explorer\Desktops' /v "$ENVP" /d "$WINE_DESKTOP" /f >/dev/null 2>&1
+  elif WINEDLLOVERRIDES="$reg_ovr" wine reg query 'HKCU\Software\Wine\Explorer' /v Desktop >/dev/null 2>&1; then
+    WINEDLLOVERRIDES="$reg_ovr" wine reg delete 'HKCU\Software\Wine\Explorer' /v Desktop /f >/dev/null 2>&1 || true
   fi
   # mountmgr reads the drives (and winmm the MCI driver) when it starts: a server
   # left from wineboot or a previous run may not have seen d: or the new type.
@@ -314,12 +325,46 @@ run_orig_wine() {
       chmod -R a-w "$base/disc"
     fi
   fi
-  trap 'set +e; cd /; kill ${GAME_PID:-} ${XVFB_PID:-} 2>/dev/null; wineserver -k 2>/dev/null; wineserver -w 2>/dev/null
+  trap 'set +e; cd /; kill ${GAME_PID:-} ${WATCH_PID:-} ${XVFB_PID:-} 2>/dev/null; wineserver -k 2>/dev/null; wineserver -w 2>/dev/null
         for _ in 1 2 3 4 5 6 7 8 9 10; do [ "${mounted:-0}" -eq 0 ] && break
           fusermount3 -u "$merged" && break; sleep 0.5; done
         for _ in 1 2 3 4 5 6 7 8 9 10; do [ "${disc_mounted:-0}" -eq 0 ] && break
           fusermount3 -u "$base/disc" && break; sleep 0.5; done
         [ -z "${XFILE:-}" ] || rm -f "$XFILE"' EXIT
+
+  # Wine 11 marks the virtual desktop window fullscreen before the game sets its
+  # mode (the desktop fills the screen and flashes).  A window manager's watcher
+  # takes the fullscreen state off and sizes it as soon as it appears.  The
+  # default desktop is a size no game asks for: Wine then sees the game's mode
+  # change.  The placeholder is transparent at first, hiding the desktop's
+  # startup, and is shown again after a second.
+  WATCH_PID=""
+  if [ "$HEADLESS" -eq 0 ] && [ -n "${WINE_DESKTOP:-}" ] && command -v wmctrl >/dev/null; then
+    local existing w="${WINE_DESKTOP%x*}" h="${WINE_DESKTOP#*x}"
+    existing="$(wmctrl -lx 2>/dev/null | awk 'tolower($3) ~ /^explorer\.exe\./ {printf "%s ", $1}')"
+    (
+      for _ in $(seq 1 600); do
+        wid="$(wmctrl -lx 2>/dev/null | awk -v old="$existing" '
+          tolower($3) ~ /^explorer\.exe\./ && index(" " old " ", " " $1 " ") == 0 {print $1; exit}')"
+        if [ -n "$wid" ]; then
+          command -v xprop >/dev/null &&
+            xprop -id "$wid" -f _NET_WM_WINDOW_OPACITY 32c -set _NET_WM_WINDOW_OPACITY 0 2>/dev/null
+          for _ in 1 2 3; do
+            wmctrl -i -r "$wid" -b remove,fullscreen,maximized_vert,maximized_horz 2>/dev/null
+            wmctrl -i -r "$wid" -e "0,0,0,$w,$h" 2>/dev/null
+            sleep 0.05
+          done
+          if command -v xprop >/dev/null; then
+            sleep 1
+            xprop -id "$wid" -remove _NET_WM_WINDOW_OPACITY 2>/dev/null
+          fi
+          exit 0
+        fi
+        sleep 0.05
+      done
+    ) &
+    WATCH_PID=$!
+  fi
 
   local exe_dir="$merged/$(dirname "$WIN_EXE")" exe="$(basename "$WIN_EXE")"
   local -a run=(wine)
