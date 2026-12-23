@@ -341,8 +341,9 @@ run_orig_wine() {
   WATCH_PID=""
   if [ "$HEADLESS" -eq 0 ] && [ -n "${WINE_DESKTOP:-}" ] && command -v wmctrl >/dev/null; then
     local existing w="${WINE_DESKTOP%x*}" h="${WINE_DESKTOP#*x}"
-    existing="$(wmctrl -lx 2>/dev/null | awk 'tolower($3) ~ /^explorer\.exe\./ {printf "%s ", $1}')"
+    existing="$(wmctrl -lx 2>/dev/null | awk 'tolower($3) ~ /^explorer\.exe\./ {printf "%s ", $1}' || true)"   # no window manager wmctrl can ask
     (
+      set +e
       for _ in $(seq 1 600); do
         wid="$(wmctrl -lx 2>/dev/null | awk -v old="$existing" '
           tolower($3) ~ /^explorer\.exe\./ && index(" " old " ", " " $1 " ") == 0 {print $1; exit}')"
