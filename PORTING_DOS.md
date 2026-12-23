@@ -435,12 +435,15 @@ found yet, not a replacement of the list: it is slower, and it stops at an `int`
 game. `$<PREFIX>_TRACE_REAL16` logs the interrupts and the vectors the program sets, which shows its
 handlers.
 
-**Tools.** `exe_dis.py`, `leparse.py` and `sr_llcode.py` read no MZ; `neparse.py` lists the segments,
-imports, relocations and entries of an NE. For the bytes of an MZ, cut the header off (the word at 8 of
-the file, in paragraphs) and give `objdump` the load address, here segment 1000h:
+**Tools.** `exe_dis.py` reads an MZ as SR loads it, the relocations applied. Give it the segment of
+`SR.cfg` (hexadecimal; 1020 without `--seg`) and an address, linear as in `loc_X` or `CS:IP` as in the log:
 
-    tail -c +$((HEADER_PARAGRAPHS * 16 + 1)) GAME.EXE > image.bin
-    objdump -D -b binary -m i8086 -M intel --adjust-vma=0x10000 --start-address=0x<X> --stop-address=0x<Y> image.bin
+    python3 SR-SDK/tools/analysis/exe_dis.py --seg 1000 GAME.EXE 3067:01E9
+
+The targets of the jumps and calls it prints are linear, ready for a `.sci` line. A near jump over 32K
+needs the `CS:IP` form: its target depends on CS. An executable packed by EXEPACK, LZEXE or PKLITE has
+to be unpacked first. `neparse.py` lists the segments, imports, relocations and entries of an NE;
+`leparse.py`, `sr_llcode.py`, `retflags.py` and `exe_match.py` are for 32-bit code only.
 
 16-bit code returns flags through a `ret` in silence more often than 32-bit code does: see section 7.
 

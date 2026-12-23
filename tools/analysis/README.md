@@ -18,9 +18,9 @@ paths of the game's files as arguments.
 | `pe_callflags.py` | `instruction_flags.sci` from the executable alone: every call site whose flags are read after the call and every ret of its callees (also the calls in tail position), for code that returns its results in the flags throughout; `retflags.py` sees only what SR has decoded |
 | `pe_imports.py`, `pe_exports.py`, `pe_callargs.py` | PE32 imports (dll, name, IAT slot, argc), DLL exports with the `ret N` of each, and the arg count of the import calls from the call sites |
 | `pe_symbols.py` | the COFF symbol table a PE kept (names of functions and variables) |
-| `exe_dis.py` | the instructions around an address of a PE or LE (the `loc_` of an error, a `.sci` line, a crash) |
+| `exe_dis.py` | the instructions around an address of a PE, an LE or a real-mode MZ (the `loc_` of an error, a `.sci` line, a crash); an MZ is loaded at `--seg SEG` (`real_mode_load_segment` of `SR.cfg`, 1020 without it), its address is linear or `CS:IP`, as the log gives it |
 | `exe_match.py` | the functions of one executable found in another by their shape (masked addresses): the C library, the Miles AIL or the extender's code of a game already ported, in a new one |
-| `exe_image.py` | the PE/LE loader of the tools above (module); finds the LE of an executable bound to DOS/4G (its BW blocks) |
+| `exe_image.py` | the PE/LE/MZ loader of the tools above (module; an MZ only for a tool that names a segment: the others read 32-bit code); finds the LE of an executable bound to DOS/4G (its BW blocks) |
 | `sr_gdb.sh` | SR that crashes on a game's input: an `-O0 -g` build of the game's copy under gdb on the game's inputs, with the backtrace |
 | `udump.c` | decodes a raw section with the udis86 build SR uses (build line in the header) |
 

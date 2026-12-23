@@ -30,12 +30,18 @@ the executable ones), .bytes_at(va, n), .in_code(va), .u32(va).
 
 PeImage also has .base (the image base) and .relocs (the HIGHLOW base
 relocations: address of the field -> the address it holds).
+
+load(path, segment) also takes a real-mode MZ (16-bit code) and gives an
+MzImage: the image at that segment, relocated, as SR's frontends/mz has it.
+Without a segment an MZ is an error, for the tools that read 32-bit code only.
 """
 
 import struct
 
 
 class Image:
+    bits = 32
+
     def bytes_at(self, va, n):
         for lo, data, _ in self.segments:
             if lo <= va < lo + len(data):
@@ -115,6 +121,40 @@ class LeImage(Image):
         self.code = [(lo, lo + len(data)) for lo, data, c in self.segments if c]
 
 
+class MzImage(Image):
+    """a real-mode program at real_mode_load_segment of SR.cfg, its relocations applied"""
+    bits = 16
+
+    def __init__(self, path, segment):
+        with open(path, 'rb') as f:
+            d = f.read()
+        nrel, hdr = struct.unpack_from('<HH', d, 6)
+        img = bytearray(d[hdr * 16:mz_end(d)])
+        table = struct.unpack_from('<H', d, 0x18)[0]
+        for i in range(nrel):
+            off, seg = struct.unpack_from('<HH', d, table + 4 * i)
+            site = seg * 16 + off
+            value = struct.unpack_from('<H', img, site)[0]
+            struct.pack_into('<H', img, site, (value + segment) & 0xFFFF)
+        self.segments = [(segment * 16, bytes(img), True)]
+        self.code = [(segment * 16, segment * 16 + len(img))]
+
+
+def mz_end(d, pos=0):
+    """where the image of the MZ at pos ends in the file"""
+    last, pages = struct.unpack_from('<HH', d, pos + 2)
+    return pos + pages * 512 - (512 - last if last else 0)
+
+
+def is_real_mode(d):
+    """an MZ alone: no header of a new format, nothing of an extender behind it
+    (SR_is_real_mode_file of SR's frontends/mz)"""
+    if len(d) < 0x40 or d[:2] != b'MZ' or d[mz_end(d):][:2] in (b'MZ', b'BW'):
+        return False
+    table, new = struct.unpack_from('<H', d, 0x18)[0], struct.unpack_from('<I', d, 0x3C)[0]
+    return not (table >= 0x40 and new and d[new:new + 2] in (b'LE', b'LX', b'NE', b'PE'))
+
+
 def le_offset(d):
     """the MZ whose e_lfanew names the LE header: the file's own, or for an
     executable bound to DOS/4G the one after the extender's BW blocks (each
@@ -126,8 +166,7 @@ def le_offset(d):
             lf = pos + struct.unpack_from('<I', d, pos + 0x3C)[0]
             if d[lf:lf + 2] == b'LE':
                 return pos
-            last, pages = struct.unpack_from('<HH', d, pos + 2)
-            pos += pages * 512 - (512 - last if last else 0)
+            pos = mz_end(d, pos)
         elif sig == b'BW':
             pos = struct.unpack_from('<I', d, pos + 0x1C)[0]
         else:
@@ -135,7 +174,7 @@ def le_offset(d):
     return None
 
 
-def load(path):
+def load(path, segment=None):
     with open(path, 'rb') as f:
         d = f.read()
     sig = d[struct.unpack_from('<I', d, 0x3C)[0]:][:4]
@@ -143,4 +182,8 @@ def load(path):
         return PeImage(path)
     if le_offset(d) is not None:
         return LeImage(path)
-    raise ValueError('%s: neither PE nor LE' % path)
+    if is_real_mode(d):
+        if segment is None:
+            raise ValueError('%s: a real-mode MZ (16-bit code), not a PE or an LE' % path)
+        return MzImage(path, segment)
+    raise ValueError('%s: neither PE nor LE nor a real-mode MZ' % path)
