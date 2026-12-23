@@ -26,7 +26,7 @@ with or without the cue sheet that came with it."""
 import os
 import shutil
 
-from cdimage import DATA, RAW, fail, link_next_to, write_cue
+from cdimage import DATA, RAW, fail, link_next_to, parse_cue, write_cue
 
 
 def sniff_mode(path):
@@ -38,6 +38,26 @@ def sniff_mode(path):
             if stream.read(6)[1:6] == b'CD001':
                 return mode
     fail('%s: no ISO9660 volume descriptor in sector 16 (2048- or 2352-byte)' % path)
+
+
+def sheet_to_cue(path, out_dir, name, log=print):
+    """The cue sheet at path as the disc: used where it is, or copied to
+    out_dir with links to every file it names."""
+    _, tracks = parse_cue(path)
+    if not tracks:
+        fail('no tracks in %s' % path)
+    for track_file in sorted({track['path'] for track in tracks}):
+        if not os.path.isfile(track_file):
+            fail('%s: no such file: %s' % (path, track_file))
+    if os.path.realpath(os.path.dirname(os.path.abspath(path))) == os.path.realpath(out_dir):
+        log('using %s' % path)
+        return path
+    for track_file in sorted({track['path'] for track in tracks}):
+        link_next_to(track_file, out_dir)
+    cue = os.path.join(out_dir, name + '.cue')
+    shutil.copyfile(path, cue)
+    log('%s: the cue sheet %s' % (cue, path))
+    return cue
 
 
 def raw_to_cue(path, out_dir, name, log=print):

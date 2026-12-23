@@ -50,9 +50,10 @@ import leparse  # noqa: E402
 import neparse  # noqa: E402
 import pe_exports  # noqa: E402
 import pe_imports  # noqa: E402
+import szdd  # noqa: E402
 import wise  # noqa: E402
 
-IMAGE_EXTENSIONS = {'.bin', '.ccd', '.img', '.iso', '.mdf', '.mds', '.nrg'}
+IMAGE_EXTENSIONS = {'.bin', '.ccd', '.cue', '.img', '.iso', '.mdf', '.mds', '.nrg'}
 PE_DLL = 0x2000
 SUBSYSTEMS = {
     1: 'native',
@@ -70,6 +71,7 @@ MACHINES = {
 }
 IDENTIFIER = re.compile(r'^[A-Z_][A-Z0-9_]*$')
 INSTALLER_NAMES = ('setup', 'install', 'uninst', 'autorun', 'launcher', 'patch')
+NO_INSTALLER = 'none'
 SUPPORT_EXTENSIONS = {'.cpl', '.drv', '.mpd', '.ocx', '.sys', '.vxd'}
 
 
@@ -296,11 +298,36 @@ def _classify(path, root):
     return metadata, []
 
 
+def _compressed(path, root):
+    """What a report says of an SZDD file (`*.EX_`), None for any other file.
+    An executable's "MZ" is two literals: the window has nothing to copy yet."""
+    try:
+        with open(path, 'rb') as stream:
+            data = stream.read(32)
+        parsed = szdd.header(data)
+    except (OSError, SystemExit):
+        return None
+    if parsed is None:
+        return None
+    length, offset, _, missing_char = parsed
+    original = szdd.original_name(path.name, missing_char)
+    relative = path.relative_to(root).as_posix()
+    known = original != path.name
+    return {
+        'path': relative,
+        'original_name': original if known else None,
+        'size': length,
+        'is_executable': data[offset + 1:offset + 3] == b'MZ' and data[offset] & 3 == 3,
+        'expand': relative if known else relative + '=<original name>',
+    }
+
+
 def scan_directory(root):
     root = Path(root).resolve()
     if not root.is_dir():
         raise PortInitError('not a directory: %s' % root)
     candidates = []
+    compressed = []
     warnings = []
     files_scanned = 0
     support_files_ignored = 0
@@ -320,6 +347,10 @@ def scan_directory(root):
                     support_files_ignored += 1
                 else:
                     candidates.append(record)
+            else:
+                packed = _compressed(path, root)
+                if packed:
+                    compressed.append(packed)
     candidates.sort(key=lambda item: (-item['score'], item['path'].lower(), item['path']))
     for index, candidate in enumerate(candidates, 1):
         candidate['id'] = index
@@ -329,6 +360,7 @@ def scan_directory(root):
         'files_scanned': files_scanned,
         'support_files_ignored': support_files_ignored,
         'candidates': candidates,
+        'compressed_files': compressed,
         'warnings': sorted(warnings),
         'notice': 'Role hints and scores are heuristic; confirm the actual game binary manually.',
     }
@@ -363,17 +395,40 @@ def _display_report(report, root):
             print('    imports: %s' % ', '.join(item['imports'][:8]))
         for warning in item['warnings']:
             print('    warning: %s' % warning)
+    _display_compressed(report['compressed_files'])
     for warning in report['warnings']:
         print('warning: %s' % warning)
     print(report['notice'])
 
 
-def _prepare_scan(source, out_dir):
+def _display_compressed(compressed):
+    if not compressed:
+        return
+    executables = sorted((item for item in compressed if item['is_executable']),
+                         key=lambda item: (not (item['original_name'] or '').lower().endswith('.exe'),
+                                           -item['size'], item['path']))
+    print('%d SZDD-compressed files, not among the candidates; %d of them are executables or DLLs%s' %
+          (len(compressed), len(executables), ':' if executables else '.'))
+    for item in executables:
+        print('    %s -> %s, %d bytes' %
+              (item['path'], item['original_name'] or 'unknown name', item['size']))
+    if executables:
+        print('If the game is one of them, unpack it in game/distrib.cfg, for example expand=%s' %
+              executables[0]['expand'])
+        print('(tools/image/image.py expand FILE unpacks one by hand); `disc:` then finds it by its original name.')
+
+
+def _prepare_scan(source, out_dir, requested=(), choose=None):
+    """Make out_dir and the tree to scan. Returns (out_dir, tree, the installers
+    unpacked into it, the installers to choose from when none was)."""
     source = Path(source).expanduser().resolve()
     out_dir = Path(out_dir).expanduser().resolve()
     if out_dir.exists():
         raise PortInitError('output directory already exists: %s' % out_dir)
+    installers, alternatives = [], []
     if source.is_dir():
+        if requested:
+            raise PortInitError('--installer needs a disc image; a directory is scanned as it is')
         out_dir.mkdir(parents=True)
         scan_root = source
     elif source.is_file() and source.suffix.lower() in IMAGE_EXTENSIONS:
@@ -386,18 +441,45 @@ def _prepare_scan(source, out_dir):
             result = subprocess.run(command, check=False)
             if result.returncode:
                 raise PortInitError('image unpack failed with exit status %d' % result.returncode)
-            installers = _find_installers(scan_root)
+            if requested:
+                installers = _requested_installers(scan_root, requested)
+            else:
+                installers, alternatives = _find_installers(scan_root)
+                if alternatives and choose:
+                    installers, alternatives = choose(alternatives), []
             _unpack_installers(scan_root, installers)
-        except (OSError, PortInitError):
+        except (OSError, EOFError, PortInitError):
             shutil.rmtree(out_dir)
             raise
     else:
         raise PortInitError('input must be a directory or a supported disc image: %s' % source)
-    return out_dir, scan_root
+    return out_dir, scan_root, installers, alternatives
+
+
+def _requested_installers(root, requested):
+    """The --installer paths as the disc has them, without regard to case."""
+    if NO_INSTALLER in requested:
+        if len(requested) != 1:
+            raise PortInitError('--installer %s excludes the other installers' % NO_INSTALLER)
+        return []
+    root = Path(root)
+    files = {}
+    for path in root.rglob('*'):
+        if path.is_file() and not path.is_symlink():
+            relative = path.relative_to(root).as_posix()
+            files[relative.lower()] = relative
+    installers = []
+    for name in requested:
+        found = files.get(name.replace('\\', '/').lower())
+        if found is None:
+            raise PortInitError('no such installer on the disc: %s' % name)
+        installers.append(found)
+    return installers
 
 
 def _find_installers(root):
-    """Find one game's installer payload, preferring the primary InstallShield CAB."""
+    """The game's installer payload, preferring the primary InstallShield CAB:
+    (paths to unpack, []), or ([], paths) when it takes a person to choose."""
     root = Path(root)
     files = sorted((path for path in root.rglob('*')
                     if path.is_file() and not path.is_symlink()),
@@ -407,9 +489,7 @@ def _find_installers(root):
     if cabinets:
         data1 = [path for path in cabinets if path.name.lower() == 'data1.cab']
         selected = data1 or cabinets
-        if len(selected) != 1:
-            raise PortInitError('multiple InstallShield cabinets found; cannot choose the primary archive')
-        return [selected[0].relative_to(root).as_posix()]
+        return _one_installer(root, selected)
 
     wise_setups = []
     for path in files:
@@ -421,9 +501,7 @@ def _find_installers(root):
             continue
         wise_setups.append(path)
     if wise_setups:
-        if len(wise_setups) != 1:
-            raise PortInitError('multiple Wise installers found; cannot choose the game installer')
-        return [wise_setups[0].relative_to(root).as_posix()]
+        return _one_installer(root, wise_setups)
 
     archives = []
     for path in files:
@@ -435,7 +513,33 @@ def _find_installers(root):
             continue
         if installshield.MAGIC in data:
             archives.append(path.relative_to(root).as_posix())
-    return archives
+    return archives, []
+
+
+def _one_installer(root, paths):
+    names = [path.relative_to(root).as_posix() for path in paths]
+    return (names, []) if len(names) == 1 else ([], names)
+
+
+def _display_installers(alternatives):
+    print('Several installers on the disc, none was unpacked:')
+    for index, name in enumerate(alternatives, 1):
+        print('%2d  %s' % (index, name))
+
+
+def _choose_installer(alternatives, input_fn=input):
+    _display_installers(alternatives)
+    answer = input_fn("Select the game's installer (blank for none): ").strip()
+    if not answer:
+        return []
+    if not answer.isdecimal() or not 1 <= int(answer) <= len(alternatives):
+        raise PortInitError('invalid installer number: %s' % answer)
+    return [alternatives[int(answer) - 1]]
+
+
+def _refuse_installers(alternatives):
+    _display_installers(alternatives)
+    raise PortInitError('use --installer PATH (or --installer %s) to choose one' % NO_INSTALLER)
 
 
 def _unpack_installers(root, installers):
@@ -456,14 +560,18 @@ def _unpack_installers(root, installers):
 
 
 def command_scan(args):
-    out_dir, scan_root = _prepare_scan(args.input, args.out)
+    out_dir, scan_root, installers, alternatives = _prepare_scan(args.input, args.out, args.installer)
     report = scan_directory(scan_root)
     report['source_name'] = Path(args.input).name
     report['scan_root'] = scan_root.relative_to(out_dir).as_posix() if scan_root.is_relative_to(out_dir) else '.'
     if Path(args.input).is_file():
-        report['unpacked_installers'] = _find_installers(scan_root)
-        if not report['unpacked_installers']:
-            print('No supported installer payload found; scanned the extracted disc files.')
+        report['unpacked_installers'] = installers
+        report['installer_alternatives'] = alternatives
+        if alternatives:
+            _display_installers(alternatives)
+            print('Scanned the extracted disc files; repeat with a new --out and --installer PATH to unpack one.')
+        elif not installers:
+            print('No installer payload unpacked; scanned the extracted disc files.')
     report_path = Path(args.json).expanduser().resolve() if args.json else out_dir / 'report.json'
     _write_json(report_path, report, args.force)
     _display_report(report, scan_root)
@@ -659,16 +767,21 @@ def command_init(args):
         raise PortInitError('--dll is Win32-only')
 
     stage = Path(tempfile.mkdtemp(prefix='.%s-port-init-' % target.name, dir=target.parent))
+    umask = os.umask(0o022)
+    os.umask(umask)
+    stage.chmod(0o777 & ~umask)     # mkdtemp's 0700 would stay with the repository
     moved = False
     try:
         probe_dir = stage / '.probe'
         probe_dir.mkdir()
-        _, scan_root = _prepare_scan(image, probe_dir / 'scan')
+        interactive = sys.stdin.isatty() and not args.confirm
+        _, scan_root, installers, _ = _prepare_scan(
+            image, probe_dir / 'scan', args.installer,
+            _choose_installer if interactive else _refuse_installers)
         report = scan_directory(scan_root)
-        installers = _find_installers(scan_root)
         report['unpacked_installers'] = installers
         if not installers:
-            print('No supported installer payload found; scanned the extracted disc files.')
+            print('No installer payload unpacked; scanned the extracted disc files.')
         _display_report(report, scan_root)
         if not report['candidates']:
             raise PortInitError('no executable candidates were found; no project was created')
@@ -735,6 +848,9 @@ def build_parser():
     scan.add_argument('input', help='directory, or a supported disc image')
     scan.add_argument('--out', default='build/port-probe',
                       help='new report/extraction directory (default: build/port-probe)')
+    scan.add_argument('--installer', action='append', default=[], metavar='PATH',
+                      help='installer payload on the disc to unpack, "none" for no unpacking; repeatable '
+                           '(default: the one that is found)')
     scan.add_argument('--json', help='JSON report path (default: <out>/report.json)')
     scan.add_argument('--force', action='store_true', help='allow overwriting only the JSON report file')
     scan.set_defaults(func=command_scan)
@@ -744,6 +860,9 @@ def build_parser():
     init.add_argument('name', help='lowercase program name')
     init.add_argument('platform', choices=('dos', 'win32'))
     init.add_argument('--image', required=True, help='supported CD disc image')
+    init.add_argument('--installer', action='append', default=[], metavar='PATH',
+                      help='installer payload on the disc to unpack, "none" for no unpacking; repeatable '
+                           '(default: the one that is found)')
     init.add_argument('--main', type=int, help='candidate ID for the main executable')
     init.add_argument('--dll', action='append', default=[], metavar='NAME=ID',
                       help='confirmed Win32 game-owned DLL module; repeatable')

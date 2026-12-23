@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import port_init
+import rawbin
 
 
 def pe_image(machine=0x014C, magic=0x010B, is_dll=False):
@@ -120,7 +121,98 @@ class PortInitTests(unittest.TestCase):
             (root / 'DATA2.CAB').write_bytes(port_init.installshield_cab.MAGIC + b'\0' * 8)
             (root / 'SUPPORT.CAB').write_bytes(port_init.installshield_cab.MAGIC + b'\0' * 8)
 
-            self.assertEqual(port_init._find_installers(root), ['DATA1.CAB'])
+            self.assertEqual(port_init._find_installers(root), (['DATA1.CAB'], []))
+
+    def prepare(self, root, requested=(), choose=None):
+        """_prepare_scan of an image whose files are two InstallShield sets."""
+        image = root / 'GAME.cue'
+        image.write_bytes(b'fixture')
+
+        def unpack_disc(command, **_kwargs):
+            scan_root = Path(command[command.index('--extract') + 1])
+            for name in ('GAME/DATA1.CAB', 'DIRECTX/DATA1.CAB'):
+                path = scan_root / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(port_init.installshield_cab.MAGIC + b'\0' * 8)
+            return port_init.subprocess.CompletedProcess(command, 0)
+
+        with mock.patch.object(port_init.subprocess, 'run', side_effect=unpack_disc), \
+                mock.patch.object(port_init, '_unpack_installers') as unpack:
+            result = port_init._prepare_scan(image, root / 'out', requested, choose)
+        return result[2], result[3], unpack.call_args.args[1]
+
+    def test_several_installers_are_listed_and_the_extracted_disc_is_kept(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            installers, alternatives, unpacked = self.prepare(root)
+
+            self.assertEqual((installers, unpacked), ([], []))
+            self.assertEqual(alternatives, ['DIRECTX/DATA1.CAB', 'GAME/DATA1.CAB'])
+            self.assertTrue((root / 'out' / 'prepared' / 'GAME' / 'DATA1.CAB').is_file())
+
+    def test_an_installer_is_chosen_by_option_or_prompt(self):
+        def prompt(answer):
+            return lambda alternatives: port_init._choose_installer(alternatives, lambda _text: answer)
+
+        for requested, choose, expected in (
+                (['game/data1.cab'], None, ['GAME/DATA1.CAB']),
+                (['none'], port_init._refuse_installers, []),
+                ([], prompt('2'), ['GAME/DATA1.CAB']),
+                ([], prompt(''), [])):
+            with self.subTest(requested=requested, expected=expected), \
+                    tempfile.TemporaryDirectory() as temporary, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                installers, alternatives, unpacked = self.prepare(Path(temporary), requested, choose)
+                self.assertEqual((installers, alternatives, unpacked), (expected, [], expected))
+
+        for requested, choose in ((['OTHER.CAB'], None), ([], prompt('3')), ([], port_init._refuse_installers)):
+            with self.subTest(requested=requested), tempfile.TemporaryDirectory() as temporary, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(port_init.PortInitError):
+                    self.prepare(Path(temporary), requested, choose)
+
+    def test_szdd_files_are_reported_with_their_expand_word(self):
+        def packed(missing, content):
+            return port_init.szdd.SIGNATURE + b'A' + missing + struct.pack('<I', 1000) + content
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'BIN').mkdir()
+            (root / 'BIN' / 'GAME.EX_').write_bytes(packed(b'\0', b'\xffMZ\x90\0\3\0\0\0'))
+            (root / 'README.IN_').write_bytes(packed(b'\0', b'\xffplain...'))
+            (root / 'BROKEN.DL_').write_bytes(port_init.szdd.SIGNATURE + b'A')
+
+            report = port_init.scan_directory(root)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                port_init._display_report(report, root)
+
+            self.assertEqual(report['candidates'], [])
+            self.assertEqual(
+                [(item['original_name'], item['is_executable'], item['expand'])
+                 for item in report['compressed_files']],
+                [(None, False, 'README.IN_=<original name>'), ('GAME.EXE', True, 'BIN/GAME.EX_')])
+            self.assertIn('expand=BIN/GAME.EX_', output.getvalue())
+
+    def test_cue_sheet_of_several_files_is_a_disc_image(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source, out = Path(temporary) / 'iso', Path(temporary) / 'cd'
+            source.mkdir()
+            out.mkdir()
+            (source / 'Game (Track 1).bin').write_bytes(b'data')
+            (source / 'Game (Track 2).bin').write_bytes(b'audio')
+            sheet = source / 'Game.cue'
+            sheet.write_text('FILE "GAME (TRACK 1).BIN" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n'
+                             'FILE "Game (Track 2).bin" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n')
+
+            cue = rawbin.sheet_to_cue(str(sheet), str(out), 'disc', log=lambda _text: None)
+
+            self.assertEqual(cue, str(out / 'disc.cue'))
+            _, tracks = rawbin.parse_cue(cue)
+            self.assertEqual([Path(track['path']).read_bytes() for track in tracks], [b'data', b'audio'])
+            (source / 'Game (Track 2).bin').unlink()
+            with self.assertRaises(SystemExit):
+                rawbin.sheet_to_cue(str(sheet), str(out), 'disc')
 
     def test_installer_extraction_uses_sdk_image_command(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -142,12 +234,12 @@ class PortInitTests(unittest.TestCase):
             target = root / 'game-recomp'
             executable = bytes(pe_image())
 
-            def prepare_scan(_source, out_dir):
+            def prepare_scan(_source, out_dir, _requested, _choose):
                 out_dir = Path(out_dir)
                 scan_root = out_dir / 'disc'
                 scan_root.mkdir(parents=True)
                 (scan_root / 'GAME.EXE').write_bytes(executable)
-                return out_dir, scan_root
+                return out_dir, scan_root, [], []
 
             def create_skeleton(stage, _name, _platform, _image, _main, _env, _installers):
                 game = stage / 'game'
@@ -169,6 +261,7 @@ class PortInitTests(unittest.TestCase):
                 image=str(image),
                 platform='win32',
                 exe_module=[],
+                installer=[],
                 dll=[],
                 main=1,
                 confirm=True,
@@ -185,6 +278,9 @@ class PortInitTests(unittest.TestCase):
             self.assertIn('GAME.EXE', (target / 'game' / 'Game_hooks.h').read_text(encoding='utf-8'))
             self.assertTrue((target / 'build' / 'port-probe' / 'report.json').is_file())
             self.assertFalse((target / '.probe').exists())
+            plain = root / 'plain'
+            plain.mkdir()
+            self.assertEqual(target.stat().st_mode, plain.stat().st_mode)
 
 
 if __name__ == '__main__':

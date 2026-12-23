@@ -31,7 +31,7 @@
 #
 # disc: IMAGE is .nrg (Nero), .mds (Alcohol 120%; its .mdf is taken from next
 # to it), .ccd (CloneCD; its .img is taken from next to it), .bin or .iso
-# (with or without a .cue next to it). It writes a cue sheet, NAME.cue, to
+# (with or without a .cue next to it), or a .cue itself. It writes a cue sheet, NAME.cue, to
 # OUT_DIR (default: next to the image; NAME defaults to the image's name),
 # which is what the rest of the SDK takes as the disc:
 #
@@ -42,6 +42,7 @@
 #   .ccd   NAME.cue pointing at the .img beside it, with all its tracks
 #   .bin   the cue sheet beside it, else NAME.cue with one data track
 #   .iso   NAME.cue with one MODE1/2048 data track
+#   .cue   a copy of it, NAME.cue, with links to the files it names
 #
 # --iso     also write NAME.iso, the data track alone, 2048 bytes per sector
 # --extract DIR   also copy the files of the data track to DIR
@@ -100,17 +101,20 @@ def cmd_disc(args):
         cue = rawbin.raw_to_cue(image, out_dir, name)
     elif ext == '.ccd':
         cue = ccd.to_cue(image, out_dir, name)
+    elif ext == '.cue':
+        cue = rawbin.sheet_to_cue(image, out_dir, name)
     else:
-        cdimage.fail('%s: unknown image type (.nrg, .mds, .ccd, .bin, .iso)' % image)
+        cdimage.fail('%s: unknown image type (.nrg, .mds, .ccd, .bin, .iso, .cue)' % image)
     print('cue: %s' % cue)
 
     if args.iso or args.extract:
-        data, _, _ = cdimage.open_data_track(cue)
+        data, _, tracks = cdimage.open_data_track(cue)
         pvd = data.sector(16)
         if args.iso:
             iso = os.path.join(out_dir, name + '.iso')
             sectors = struct.unpack_from('<I', pvd, 80)[0]
-            if os.path.exists(iso) and os.path.samefile(iso, image):
+            sources = [image] + [track['path'] for track in tracks]
+            if os.path.exists(iso) and any(os.path.samefile(iso, source) for source in sources):
                 # an .iso image, or the link to it the cue sheet needs: it is the data track already
                 print('iso: %s is the image itself: not written' % iso)
             elif os.path.islink(iso):

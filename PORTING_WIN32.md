@@ -217,10 +217,10 @@ guest-pointer, thread/message-loop, data-layout or graphics/audio issue.
 
 For a runtime crash, preserve the log and crash report, find the guest
 procedure with `LLASM_SYMBOLS=1` and `nm`/`gdb`, then inspect the original
-bytes with `exe_dis.py`. Rebuild after removing `build/obj/ir/*.bc` if the
-debug-symbol setting needs regenerated objects. `strace` can identify the
-last file opened; `$<PREFIX>_TRACE_*` variables trace runtime services. Keep
-the diagnostic evidence in the game's research area.
+bytes with `exe_dis.py`. Turning `LLASM_SYMBOLS` on or off rebuilds the bitcode
+and the objects by itself. `strace` can identify the last file opened;
+`$<PREFIX>_TRACE_*` variables trace runtime services. Keep the diagnostic
+evidence in the game's research area.
 
 Common Win32-specific checks:
 

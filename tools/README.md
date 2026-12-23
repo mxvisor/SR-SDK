@@ -38,7 +38,10 @@ files using a recognized InstallShield 3, Wise, or InstallShield 5+ CAB payload,
 then inventories that prepared tree. InstallShield 5+ requires the `unshield`
 command on `PATH`; the installer is never executed. If no supported installer
 is found, the report says which extracted tree was scanned so you can supply an
-installed directory instead. The JSON and terminal report include file hashes,
+installed directory instead. When there are several, `scan` lists them and unpacks
+none; `--installer PATH` (repeatable, `none` for no unpacking) chooses, and `init`
+asks. SZDD-compressed files (`GAME.EX_`) are listed apart from the candidates, with
+the `expand=` line of `game/distrib.cfg` that unpacks them. The JSON and terminal report include file hashes,
 executable formats and heuristic candidate scores. Common driver/support
 suffixes are counted but omitted from the selectable list. The score is a
 sorting aid, not a role decision: verify the actual game entry point and
@@ -107,7 +110,8 @@ the disc, a cue sheet: `image.py disc IMAGE [-o DIR] [--iso] [--extract DIR]`
 takes a Nero `.nrg` (a cue + bin pair is written, with the audio tracks), an
 Alcohol 120% `.mds`/`.mdf` (a cue sheet that points at the `.mdf`), a CloneCD
 `.ccd` (a cue sheet that points at the `.img` beside it, with all its tracks),
-a raw `.bin` or an `.iso`. `--iso` also writes the data track as an ISO, `--extract` copies
+a raw `.bin` or an `.iso`, or a `.cue` with the files it names (one for the disc or
+one per track). `--iso` also writes the data track as an ISO, `--extract` copies
 its files. It writes only the files it names, and deletes nothing.
 `image.py installer FILE OUT_DIR` unpacks an InstallShield 3 `.z` installer, a
 Wise setup program (`%MAINDIR%`), or an InstallShield 5+ CAB using the optional

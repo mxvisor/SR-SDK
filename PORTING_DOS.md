@@ -163,6 +163,8 @@ SR passed, `llasm.py` and LLVM now read its output. An error of `llasm.py` (`Wro
 parameter`, `Unknown word`, `Wrong number of instruction parameters`) names the line of
 `build/gen/<module>/llasm/*.llinc`: a register name that is not llasm's (`bx` of a 16-bit address), a
 replacement with a word llasm lacks, or data that SR took for code (`add al, [eax]` is two zero bytes).
+`Unknown instruction parameter: tcall loc_X`, with the procedure's name, is a jump to an address SR
+has no code at: usually data taken for code as well, or a target that SR's inputs exclude.
 
 ## 6. The first run
 
@@ -455,7 +457,7 @@ the file, in paragraphs) and give `objdump` the load address, here segment 1000h
 | silence from a sound library | a based selector or the card's DMA clock: mix on the host |
 | hundreds of `reading inside of instruction`, from a few routines | self-modifying code: `self_modifying_code=yes` in `SR.cfg` |
 | `unknown flags on start of region` after `push`es and a `call`, a `sbb eax, eax` after it | WATCOM's `int386x()`: `int_stub_table=yes` and a `loc_X,0x00,0x01` line by hand |
-| `llasm instruction error - mov cr0, ...`, `smsw`, `sidt` | WATCOM's FPU emulator and FPU check: replacements on `Game_DosCr0`, `Game_DosIdtBase` |
+| `llasm instruction error - ...` on a system instruction | `mov` to and from `cr0`, `smsw`, `lsl` and `sidt` are done (§4); another one needs a replacement |
 | `Can't set VESA mode`, `unimplemented interrupt 10 (AX=4f01)` | `GAME_DOS_VESA` |
 | four squeezed copies of the picture side by side | mode X (Chain 4 cleared): the runtime has it; latch copies go to `Game_DosVgaCopy` |
 | a crash writing into `.text` at a handler the game patches (`mov [loc_X], ds`) | a variable (the old vector) listed in `fixup_interpret_as_code.sci` before the handler: list only the handler |

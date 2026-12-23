@@ -52,6 +52,17 @@ scanning. The InstallShield 5+ path uses the optional `unshield` command on
 is present, the report states that it scanned the files extracted from the disc.
 An already installed directory can be scanned directly.
 
+A disc can carry several installers (the game's and DirectX's, or one per
+language). `scan` then lists them and inventories the disc without unpacking
+any; repeat it with a new `--out` and `--installer PATH`, the path as listed.
+`init` asks which one to unpack, or takes the same option; `--installer none`
+unpacks nothing. A game's executable may also lie on the disc compressed
+(`GAME.EX_`, the SZDD format of `COMPRESS.EXE`). Such files are not candidates:
+the report lists them separately with the `expand=` line that unpacks them
+through `game/distrib.cfg`. When the game itself is one, create the skeleton
+with `new_game.sh` without `--exe`, add that line, and set `input_exe=disc:GAME.EXE`,
+the `sha256` and the launchers' file name by hand.
+
 The report includes format, architecture, entry address, imports/exports where
 available, hashes and heuristic ranking. A high score is not proof that a file
 is the game: installers, setup tools, drivers and alternate launchers still
@@ -232,7 +243,8 @@ master and generated segment files to `build/gen/<module>/<arch>/`. The raw
 files under `build/recomp/` are retained for comparison and diagnosis. If SR
 completed but `gen` fails, inspect the compacted-output diagnostics and the
 module's configured output/segment list; do not edit the generated files as
-the durable fix. For a Win32 DLL module, this stage also generates the module
+the durable fix. This stage only shortens the data: it neither drops nor
+replaces instructions, and it does not repeat SR's warnings. For a Win32 DLL module, this stage also generates the module
 table from the DLL's exports.
 
 ### `obj` — translate and compile the native objects
@@ -293,6 +305,10 @@ first failing stage to choose the smallest durable fix:
 2. If SR decodes the instruction but does not emit the required llasm form,
    add the missing translation in SR's instruction handling. A one-game
    exception is usually better expressed as a narrow `.sci` replacement.
+   In 32-bit code (LE, PE) SR stops at such an instruction (`llasm instruction
+   error`). In 16-bit code (MZ, NE), where it is most often data taken for code,
+   SR leaves a comment in its place and goes on: read the warnings in `sr.err`
+   ([the DOS guide](PORTING_DOS.md#12-real-mode-and-16-bit-programs-mz-ne)).
 3. If SR emitted llasm but `llasm.py` rejects or lowers a supported form
    incorrectly, change the relevant `SR-SDK/llasm/llasmlib/` handler and add a
    focused unit/edge case. Do not port development changes back to

@@ -31,7 +31,7 @@
 #           (path relative to DIR, or absolute); without it the sha256 is a placeholder.
 #           disc:NAME is a file of the game's disc (needs --image): it is taken from
 #           build/disc/, made by tools/disc_tree.py, so the exe need not be unpacked by hand
-#   --image the disc image (.iso/.nrg/.mds/.bin/.cue; path relative to DIR, or absolute):
+#   --image the disc image (.iso/.nrg/.mds/.ccd/.bin/.cue; path relative to DIR, or absolute):
 #           game/distrib.cfg gets image= (its cue sheet is made in build/cd/); the
 #           launchers take the game directory from build/distrib/data (make distrib-data)
 #   --unpack installer archive on the disc; repeatable. The generated distrib.cfg
@@ -241,16 +241,22 @@ fi
 git init -q
 git -c protocol.file.allow=always submodule add -q "$SDK_URL" SR-SDK
 # a local SDK is the clone's origin; .gitmodules names its public origin, for clones of the repository
-if [ -d "$SDK_URL" ] && PUBLIC_URL="$(git -C "$SDK_URL" remote get-url origin 2>/dev/null)"; then
-  git config -f .gitmodules submodule.SR-SDK.url "$PUBLIC_URL"
-fi
+# (a game's copy of the SDK is itself a clone of a local one)
+PUBLIC_URL="$SDK_URL"
+for _ in 1 2 3; do
+  [ -d "$PUBLIC_URL" ] && next="$(git -C "$PUBLIC_URL" remote get-url origin 2>/dev/null)" || break
+  PUBLIC_URL="$next"
+done
+git config -f .gitmodules submodule.SR-SDK.url "$PUBLIC_URL"
 SDK_HEAD="$(git -C "$SDK_DIR" rev-parse HEAD)"
 git -C SR-SDK fetch -q --no-recurse-submodules origin
 git -C SR-SDK checkout -q --no-recurse-submodules "$SDK_HEAD"
 [ -n "$SR_URL" ] || { [ -d "$SDK_URL/SR/.git" ] || [ -f "$SDK_URL/SR/.git" ]; } && SR_URL="${SR_URL:-$SDK_URL/SR}" || true
 [ -z "$SR_URL" ] || git -C SR-SDK config submodule.SR.url "$SR_URL"
 git -C SR-SDK -c protocol.file.allow=always submodule update -q --init --recursive
-git -C SR-SDK/SR checkout -q master 2>/dev/null || true
+git -C SR-SDK/SR checkout -q -B master     # at the pinned commit, not where the clone's master is
+# `submodule add` staged the URL it cloned from and the commit it found there
+git add .gitmodules SR-SDK
 
 echo "A new $PLATFORM port is in $DIR (SR-SDK at ${SDK_HEAD:0:7})."
 if [ -n "${DISC_NAME:-}" ]; then
