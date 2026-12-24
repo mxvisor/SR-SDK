@@ -431,6 +431,8 @@ if 'PATH_LIB' in os.environ:
     env.Append(LIBPATH=os.environ['PATH_LIB'].split(os.pathsep))
 
 env.Append(CCFLAGS='-O2 -Wall -Wextra -x c++')
+if 'EXTRA_CCFLAGS' in os.environ:        # a diagnostic build's defines (-DGYRO_DEBUG)
+    env.Append(CCFLAGS=os.environ['EXTRA_CCFLAGS'].split())
 if env['debug']:
     env.Append(CCFLAGS='-g')
 

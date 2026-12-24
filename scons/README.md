@@ -148,6 +148,11 @@ repository, so the checkouts of SR-SDK and SR stay clean.
 `llasm/llasm.py` and `opt` make one bitcode per `.llasm` for all devices, `build/obj/ir/*.bc`;
 each device runs only `llc` on it, into `build/obj/<device>/gen/*.o`. On SR's reference games the
 output of `llasm.py` is byte-identical to SR's D original ([`llasm/README.md`](../llasm/README.md)).
+
+`EXTRA_CCFLAGS` in the environment adds flags to the compilation of the runtime and the game's C
+files, for a diagnostic build: `EXTRA_CCFLAGS=-DGYRO_DEBUG make apk`. A build without it compiles
+them again.
+
 To find a procedure of the original in a debugger, build with `LLASM_SYMBOLS=1`: every procedure
 and every label of the data keeps its name (`loc_XXXX`, the address in the original) in the
 object, for `nm` and `gdb`, as a local symbol (the modules of `dll_modules=` have labels of the
