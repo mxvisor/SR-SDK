@@ -78,3 +78,4 @@ check(items[:4] == [0xCC, 0xBB, 0xAA, 0x99], f"table without ret N: {items}")
 
 check(not any(re.fullmatch(r"mov esi, loc_[0-9A-F]+", line) for line in code), "an ordinary call became PC-get")
 check(any(re.fullmatch(r"mov tmp1, .*ExitProcess.*", line) for line in code), "cmp of the import's slot")
+check(any(re.fullmatch(r"mov edx, (0x1234|4660)", line) for line in code), "the replacement of the nop")

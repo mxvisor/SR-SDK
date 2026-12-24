@@ -27,6 +27,7 @@ extern __imp__ExitProcess@4
 
 section .text
 _start:
+    nop                     ; replaced: pe_watcom.replacements
     cmp dword [__imp__ExitProcess@4], 0
     je no_import
     push dword 0

@@ -1,0 +1,1 @@
+ENTRY,1,;nop: a replacement that has no table|mov edx, 0x1234

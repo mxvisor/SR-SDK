@@ -56,7 +56,10 @@
 #            unreal mode, with sr-synth/mz16u.cfg (real_mode_unreal)
 #   le32     nasm: sr-synth/le32.asm, an LE of DOS/4G (the header by hand)
 #   ne16     nasm: sr-synth/ne16.asm, an NE of Borland's RTM (the header by hand)
-# An input's sr-synth/NAME.cfg, when there is one, is SR's SR.cfg for it.
+# An input's sr-synth/NAME.cfg, when there is one, is SR's SR.cfg for it, and a PE's
+# sr-synth/NAME.replacements its instruction_replacements.sci (ENTRY stands for the
+# entry point). SR runs with malloc'ed memory full of garbage (glibc's perturb), so
+# that a field it forgets to set does not pass by luck.
 #
 # Output: one line per commit and input:
 #   COMMIT <TAB> INPUT <TAB> HASH <TAB> LLVM
@@ -107,6 +110,8 @@ add_input() {   # NAME KIND
     echo "$2" > "$IN/$1.kind"
     [ ! -f "$SRC/$1.cfg" ] || cp "$SRC/$1.cfg" "$IN/$1.cfg"
     [ "$2" != win32 ] || pe_entry "$IN/$1.exe" > "$IN/$1.sci"
+    [ ! -f "$SRC/$1.replacements" ] ||
+        sed "s/ENTRY/$(cat "$IN/$1.sci")/" "$SRC/$1.replacements" > "$IN/$1.replacements"
     INPUTS="$INPUTS $1"
 }
 MINGW=i686-w64-mingw32-gcc
@@ -210,9 +215,10 @@ for commit in "$@"; do
         kind=$(cat "$IN/$name.kind")
         [ ! -f "$IN/$name.sci" ] || cp "$IN/$name.sci" "$d/code_entry_points.sci"
         [ ! -f "$IN/$name.cfg" ] || cp "$IN/$name.cfg" "$d/SR.cfg"
+        [ ! -f "$IN/$name.replacements" ] || cp "$IN/$name.replacements" "$d/instruction_replacements.sci"
         rc=0
-        ( cd "$d" && "$tree/SR/SR.exe" "$IN/$name.exe" "$name.llasm" > sr.out 2> sr.err ) || rc=$?
-        rm -f "$d/code_entry_points.sci" "$d/SR.cfg"
+        ( cd "$d" && GLIBC_TUNABLES=glibc.malloc.perturb=165 "$tree/SR/SR.exe" "$IN/$name.exe" "$name.llasm" > sr.out 2> sr.err ) || rc=$?
+        rm -f "$d/code_entry_points.sci" "$d/SR.cfg" "$d/instruction_replacements.sci"
         # SR's messages carry the time: drop it, so that they can be compared
         sed -i 's/^20[0-9-]* [0-9:.]*: //' "$d/sr.err"
         if [ $rc -ne 0 ] || [ ! -f "$d/$name.llasm" ]; then
