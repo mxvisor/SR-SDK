@@ -219,6 +219,7 @@ extern uint32_t IDirect3DTextureVtbl_asm2c;
 
 /* handle - 1 indexes these */
 static d3d_texture *texture_handles[MAX_TEXTURES];
+static uint32_t texture_load(struct IDirectDrawSurface_c *dst, struct IDirectDrawSurface_c *src);
 static d3d_material *material_handles[MAX_MATERIALS];
 
 /* ---- GUIDs ---- */
@@ -1946,11 +1947,11 @@ static uint32_t execute_buffer_run(d3d_execbuf *b)
             for (i = 0; i < count; i++)
             {
                 uint32_t dst = ((uint32_t *)d)[i * 2], src = ((uint32_t *)d)[i * 2 + 1];
-                if ((dst >= 1) && (dst <= MAX_TEXTURES) && (src >= 1) && (src <= MAX_TEXTURES))
+                if ((dst < 1) || (dst > MAX_TEXTURES) || (texture_handles[dst - 1] == NULL) ||
+                    (src < 1) || (src > MAX_TEXTURES) || (texture_handles[src - 1] == NULL) ||
+                    (texture_load(texture_handles[dst - 1]->surface, texture_handles[src - 1]->surface) != D3D_OK))
                 {
-                    if ((texture_handles[dst - 1] != NULL) && (texture_handles[src - 1] != NULL))
-                        Winapi_DDrawCopyLevels(texture_handles[dst - 1]->surface, texture_handles[src - 1]->surface);
-                    texture_handles[dst - 1] = texture_handles[src - 1];
+                    d3d_log("    texture load: %u -> %u is not done\n", src, dst);
                 }
             }
             break;
@@ -2884,12 +2885,18 @@ uint32_t CCALL IDirect3DTexture_AddRef_c(void *lpThis)
 uint32_t CCALL IDirect3DTexture_Release_c(void *lpThis)
 {
     d3d_texture1 *v1 = (d3d_texture1 *)lpThis;
+    struct IDirectDrawSurface_c *surface = v1->tex->surface;
+    uint32_t count = --v1->RefCount;
 
-    if (--v1->RefCount != 0) { v1->tex->surface->RefCount--; return v1->RefCount; }
-    if (v1->tex->v1 == v1) v1->tex->v1 = NULL;
-    v1->tex->surface->RefCount--;
-    x86_free(v1);
-    return 0;
+    if (count == 0)
+    {
+        if (v1->tex->v1 == v1) v1->tex->v1 = NULL;
+        x86_free(v1);
+    }
+    /* the texture may be the last to hold the surface: the game releases the
+     * surface first */
+    IDirectDrawSurface_Release_c(surface);
+    return count;
 }
 
 uint32_t CCALL IDirect3DTexture_Initialize_c(void *lpThis, void */*a1*/, void *a2)
@@ -2953,31 +2960,47 @@ uint32_t CCALL IDirect3DTexture2_PaletteChanged_c(void *lpThis, uint32_t /*a1*/,
     return D3D_OK;
 }
 
-/* the pixels (and the palette) of another texture of the same size and format */
-uint32_t CCALL IDirect3DTexture2_Load_c(void *lpThis, void *a1)
+/* the pixels of every level, the palette and the colour key of another texture
+ * of the same size and format: Load and D3DOP_TEXTURELOAD */
+static uint32_t texture_load(struct IDirectDrawSurface_c *dst, struct IDirectDrawSurface_c *src)
 {
-    d3d_log("D3D: IDirect3DTexture2::Load\n");
-    struct IDirectDrawSurface_c *dst = ((d3d_texture *)lpThis)->surface;
-    d3d_texture *from = (d3d_texture *)a1;
-    struct IDirectDrawSurface_c *src;
+    struct IDirectDrawSurface_c *level;
     uint32_t y, row;
 
-    if (from == NULL) return D3DERR_INVALIDARG;
-    src = from->surface;
-    d3d_log("D3D: Load %ux%u bpp %u -> %ux%u bpp %u\n", (unsigned)src->width, (unsigned)src->height, (unsigned)src->bpp,
-            (unsigned)dst->width, (unsigned)dst->height, (unsigned)dst->bpp);
+    d3d_log("D3D: Load %ux%u bpp %u masks %x/%x/%x/%x -> %ux%u bpp %u masks %x/%x/%x/%x\n",
+            (unsigned)src->width, (unsigned)src->height, (unsigned)src->bpp, src->rmask, src->gmask, src->bmask, src->amask,
+            (unsigned)dst->width, (unsigned)dst->height, (unsigned)dst->bpp, dst->rmask, dst->gmask, dst->bmask, dst->amask);
+    if (src == dst) return D3D_OK;
     if ((src->width != dst->width) || (src->height != dst->height) || (src->bpp != dst->bpp)) return D3DERR_INVALIDARG;
-    d3d_log("D3D: Load %ux%u masks %x/%x/%x/%x -> %x/%x/%x/%x\n", src->width, src->height, src->rmask, src->gmask, src->bmask, src->amask, dst->rmask, dst->gmask, dst->bmask, dst->amask);
+
     row = dst->width * (dst->bpp >> 3);
     for (y = 0; y < dst->height; y++)
     {
         memcpy(dst->pixels + (size_t)y * dst->pitch, src->pixels + (size_t)y * src->pitch, row);
     }
-    /* Direct3D's Load uploads the whole mip chain, not just level 0 */
     if ((src->lpmip != NULL) && (dst->lpmip != NULL)) Winapi_DDrawCopyLevels(dst, src);
-    if (src->palette != NULL && dst->palette != NULL) memcpy(dst->palette->argb, src->palette->argb, sizeof(dst->palette->argb));
+    if (src->palette != NULL)
+    {
+        if (dst->palette == NULL) IDirectDrawSurface_SetPalette_c(dst, src->palette);
+        else if (dst->palette != src->palette) memcpy(dst->palette->argb, src->palette->argb, sizeof(dst->palette->argb));
+    }
+    if (src->has_colorkey)
+    {
+        for (level = dst; level != NULL; level = level->lpmip)
+        {
+            level->has_colorkey = 1;
+            level->colorkey_low = src->colorkey_low;
+            level->colorkey_high = src->colorkey_high;
+        }
+    }
     dst->texture_gen++;
     return D3D_OK;
+}
+
+uint32_t CCALL IDirect3DTexture2_Load_c(void *lpThis, void *a1)
+{
+    if (a1 == NULL) return D3DERR_INVALIDARG;
+    return texture_load(((d3d_texture *)lpThis)->surface, ((d3d_texture *)a1)->surface);
 }
 
 int Winapi_Direct3DGL(void)
