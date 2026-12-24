@@ -578,8 +578,8 @@ static void FreeSurface(struct IDirectDrawSurface_c *s)
 {
     if (front_locked == s) front_locked = NULL;
     if (s->private_data != NULL) free(s->private_data);
-    if (s->palette != NULL) s->palette->RefCount--;
-    if (s->clipper != NULL) s->clipper->RefCount--;
+    if (s->palette != NULL) IDirectDrawPalette_Release_c(s->palette);
+    if (s->clipper != NULL) IDirectDrawClipper_Release_c(s->clipper);
     if (s->zsurf != NULL) IDirectDrawSurface_Release_c(s->zsurf);
     if (s->lpmip != NULL)
     {
@@ -2154,9 +2154,9 @@ uint32_t CCALL IDirectDrawSurface_SetClipper_c(struct IDirectDrawSurface_c *lpTh
     if (lpThis == NULL) return DDERR_INVALIDPARAMS;
 
     /* the picture is drawn whole into the window: the clipper only has to be held, as
-     * the palette is (released with the surface; the object itself is the game's) */
+     * the palette is (released with the surface) */
     if (clipper != NULL) clipper->RefCount++;
-    if (lpThis->clipper != NULL) lpThis->clipper->RefCount--;
+    if (lpThis->clipper != NULL) IDirectDrawClipper_Release_c(lpThis->clipper);
     lpThis->clipper = clipper;
     return DD_OK;
 }
@@ -2205,7 +2205,7 @@ uint32_t CCALL IDirectDrawSurface_SetPalette_c(struct IDirectDrawSurface_c *lpTh
     if (lpThis == NULL) return DDERR_INVALIDPARAMS;
 
     if (pal != NULL) pal->RefCount++;
-    if (lpThis->palette != NULL) lpThis->palette->RefCount--;
+    if (lpThis->palette != NULL) IDirectDrawPalette_Release_c(lpThis->palette);
     lpThis->palette = pal;
     TextureTouched(lpThis);
 
@@ -2216,7 +2216,7 @@ uint32_t CCALL IDirectDrawSurface_SetPalette_c(struct IDirectDrawSurface_c *lpTh
         for (m = lpThis->lpmip; m != NULL; m = m->lpmip)
         {
             if (pal != NULL) pal->RefCount++;
-            if (m->palette != NULL) m->palette->RefCount--;
+            if (m->palette != NULL) IDirectDrawPalette_Release_c(m->palette);
             m->palette = pal;
             m->texture_gen++;
         }
