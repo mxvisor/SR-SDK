@@ -76,6 +76,10 @@ int  TouchGamepad_Shown(void);
  * (TOUCHGAMEPAD_MOUSE_LEFT), 2 the right one's (TOUCHGAMEPAD_MOUSE_RIGHT: the
  * touches are the right button), 4 the right one (TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON) */
 int  TouchGamepad_MouseButtons(void);
+/* how many times a TOUCHGAMEPAD_MOUSE_LEFT (right: a
+ * TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON) went down so far: a press that is over
+ * before the state is read shows only here */
+int  TouchGamepad_MousePresses(int right);
 /* The pointer: the finger that came down away from the buttons, the first of
  * such while none holds it.  *x, *y: where it is or was last (0..1 of the
  * window), *down: it still touches; the result counts the fingers that became

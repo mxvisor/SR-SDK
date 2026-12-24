@@ -68,13 +68,19 @@ as the root's are, so a file includes them by name.
   `Gyro_Mouse=on` with `Gyro_Mouse_Speed=1..9` (5: the picture's width in a turn of 38 degrees;
   `GAME_GYRO_INVERT` of `Game_hooks.h` inverts the motion: 1 across, 2 up and down, 3 both);
   opened on the thread that pumps the events, only while the mod is on, and closed there before
-  that thread ends (`Game_GyroQuit`: on Android its events come through that thread's looper).
+  that thread ends (`Game_GyroQuit`). On Android a thread of its own reads the sensors, 200 times
+  a second, past SDL's queue of events.
   The INT 33h driver of `runtime/dos` then keeps its own position, which turning the device moves; a touch away from the
   on-screen buttons (the pointer of `touchgamepad.c`, not SDL's mouse of the first finger) puts
-  it under the finger and presses the button, and the turns go on from there. An on-screen button
-  with the key `TOUCHGAMEPAD_MOUSE_LEFT` is the mouse's left button; a layout may give it to a
-  button while the mod is on (`Game_GyroMod()`; a switch of the mod places the buttons again). A game shows the two items in its panel with `Game_GyroAddItems()` from
-  `GAME_OSD_ITEMS()`.
+  it under the finger and presses the button, and the turns go on from there. With the mod on, a
+  press the game has not polled yet waits for its next poll (function 3) and is told there once,
+  with the position it was made at. The gyroscope's zero is the system's calibration; the port
+  learns what is left of it only while the device lies still (two seconds of readings that agree),
+  as a slow turn of a hand looks like a drift. `-DGYRO_DEBUG` prints the readings, the windows of
+  rest and the pull of the gravity (see `EXTRA_CCFLAGS` in `scons/`). An on-screen button with the
+  key `TOUCHGAMEPAD_MOUSE_LEFT` is the mouse's left button; a layout may give it to a button while
+  the mod is on (`Game_GyroMod()`; a switch of the mod places the buttons again). A game shows the
+  two items in its panel with `Game_GyroAddItems()` from `GAME_OSD_ITEMS()`.
 
 ### `ui/`: the port's own screen
 

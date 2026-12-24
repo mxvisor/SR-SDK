@@ -707,6 +707,8 @@ static int gp_button_with_finger(Sint64 finger)
 /* the main thread's (TouchGamepad_Event), read by the game's: the mouse's
  * buttons of the on-screen buttons, and the pointer under gp_pointer_lock */
 static SDL_atomic_t gp_mouse_buttons, gp_mouse_right, gp_mouse_right_button;
+/* how many times the left and the right one went down */
+static SDL_atomic_t gp_mouse_presses[2];
 static SDL_SpinLock gp_pointer_lock;
 static Sint64 gp_pointer_finger = -1;
 static float gp_pointer_x, gp_pointer_y;
@@ -720,9 +722,18 @@ static void gp_press(int idx, Sint64 finger)
 
     b->finger = finger;
     gp_stamp++;
-    if (b->key == TOUCHGAMEPAD_MOUSE_LEFT) SDL_AtomicAdd(&gp_mouse_buttons, 1);
+    if (b->key == TOUCHGAMEPAD_MOUSE_LEFT)
+    {
+        /* counted first: a reader that sees the button down has its press */
+        SDL_AtomicAdd(&gp_mouse_presses[0], 1);
+        SDL_AtomicAdd(&gp_mouse_buttons, 1);
+    }
     else if (b->key == TOUCHGAMEPAD_MOUSE_RIGHT) SDL_AtomicAdd(&gp_mouse_right, 1);
-    else if (b->key == TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON) SDL_AtomicAdd(&gp_mouse_right_button, 1);
+    else if (b->key == TOUCHGAMEPAD_MOUSE_RIGHT_BUTTON)
+    {
+        SDL_AtomicAdd(&gp_mouse_presses[1], 1);
+        SDL_AtomicAdd(&gp_mouse_right_button, 1);
+    }
     else if (b->key < 0) {}     /* the port's own: when it is let go */
     else if (gp_keyboard && kb_modifier(b->key)) kb_arm(idx, !kb_armed[idx]);
     else if (gp_keyboard) EmulateKeyMod(SDL_KEYDOWN, b->key, kb_mods());
@@ -1001,6 +1012,11 @@ int TouchGamepad_MouseButtons(void)
            (SDL_AtomicGet(&gp_mouse_right_button) > 0 ? 4 : 0);
 }
 
+int TouchGamepad_MousePresses(int right)
+{
+    return SDL_AtomicGet(&gp_mouse_presses[right ? 1 : 0]);
+}
+
 unsigned int TouchGamepad_Pointer(float *x, float *y, int *down)
 {
     unsigned int touches;
@@ -1116,6 +1132,12 @@ int TouchGamepad_ButtonAt(float x, float y)
 
 int TouchGamepad_MouseButtons(void)
 {
+    return 0;
+}
+
+int TouchGamepad_MousePresses(int right)
+{
+    (void)right;
     return 0;
 }
 

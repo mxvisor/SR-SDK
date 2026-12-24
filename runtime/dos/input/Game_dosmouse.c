@@ -57,6 +57,11 @@
  * mouse is the first finger's, the one on that button) is the right button,
  * where the finger is, until it is lifted (pad_mouse).
  *
+ * A game that polls (function 3) once a frame of its own misses a tap that is
+ * over between two polls.  With the gyroscope, where every shot is one, a press
+ * waits for the next poll and is told there once, with the position it was
+ * made at (press_note, press_poll).
+ *
  * The range covers the whole picture, unless the game's hook
  * GAME_DOS_MOUSE_MARGIN_Y(width, height) leaves rows out above and below it
  * (a game that draws a smaller screen in the middle of the mode's and sets
@@ -128,11 +133,28 @@ static unsigned int right_touches;
 #endif
 /* the mouse's buttons of the on-screen gamepad as pad_mouse gave them last */
 static int pad_last;
+/* Gyro_Mouse: the buttons whose press no poll was told of yet, where and when
+ * (SDL_GetTicks) the last of them went down; the buttons the last poll was told
+ * of; a touch took the pointer in this look; the on-screen buttons' presses */
+#define PRESS_WAITS_MS 250      /* a press older than this is not told any more */
+static int press_waits, press_x, press_y, press_told, press_touch;
+static Uint32 press_time;
+static int pad_presses[2];
 
 static int trace_mouse(void)
 {
     static int enabled = -1;
-    if (enabled < 0) enabled = getenv(GAME_ENV("TRACE_MOUSE")) != NULL;
+    if (enabled < 0)
+    {
+#ifdef GYRO_DEBUG
+        /* a diagnostic build always prints it: on Android there is no
+         * environment to ask for it with (the poll rate of the game, next
+         * to the rates of Game_gyro.c) */
+        enabled = 1;
+#else
+        enabled = getenv(GAME_ENV("TRACE_MOUSE")) != NULL;
+#endif
+    }
     return enabled;
 }
 
@@ -264,6 +286,7 @@ static void gyro_mouse(int width, int height, int *px, int *py, int *buttons)
             gyro_y = (ty + 0.5) / height;
             /* the turns go on from this pose (Game_GyroCalibrate) */
             Game_GyroCalibrate();
+            press_touch = touches != pointer_touches;
 #ifdef GYRO_DEBUG
             /* a rebase of the pointer's base */
             fprintf(stderr, "GYRO base touch x=%.4f y=%.4f touches=%u\n", gyro_x, gyro_y, touches);
@@ -343,6 +366,50 @@ static void range_rows(int height, int *top, int *rows)
     }
 }
 
+/* The presses since the last look, at the position x, y: they wait for a poll.
+ * A touch that is the right button (pad_mouse) is no press of the left one. */
+static void press_note(int x, int y)
+{
+    int pressed = 0;
+
+    for (int i = 0; i < 2; i++) {
+        const int presses = TouchGamepad_MousePresses(i);
+
+        if (presses != pad_presses[i]) pressed |= 1 << i;
+        pad_presses[i] = presses;
+    }
+    if (press_touch && !(TouchGamepad_MouseButtons() & 2)) pressed |= 1;
+    press_touch = 0;
+    if (!gyro_was_on) {
+        press_waits = press_told = 0;
+        return;
+    }
+    if (pressed == 0) return;
+    press_waits |= pressed;
+    press_x = x;
+    press_y = y;
+    press_time = SDL_GetTicks();
+}
+
+/* What a poll is told: the buttons as they are and the presses that wait.  A
+ * button the last poll had down is told up first, so that a second tap is seen
+ * as one, and its press waits for the poll after. */
+static void press_poll(int *x, int *y, int *buttons)
+{
+    int now;
+
+    if (!gyro_was_on) return;
+    if (press_waits != 0 && SDL_GetTicks() - press_time > PRESS_WAITS_MS) press_waits = 0;
+    now = press_waits & ~press_told;
+    *buttons = (*buttons & ~press_waits) | now;
+    if (now != 0) {
+        *x = press_x;
+        *y = press_y;
+        press_waits &= ~now;
+    }
+    press_told = *buttons;
+}
+
 /* The position in the virtual screen, clamped to the range the game set. */
 static void mouse_position(int *x, int *y, int *buttons)
 {
@@ -369,6 +436,7 @@ static void mouse_position(int *x, int *y, int *buttons)
     if (*x > mouse_max_x) *x = mouse_max_x;
     if (*y < mouse_min_y) *y = mouse_min_y;
     if (*y > mouse_max_y) *y = mouse_max_y;
+    press_note(*x, *y);
 }
 
 void Game_DosMouseVideoMode(int width, int height)
@@ -612,6 +680,7 @@ int Game_DosMouseCall(Game_DosRegs *regs)
         break;
     case 0x0003:
         /* the position and the buttons */
+        press_poll(&x, &y, &buttons);
         Game_DosSetBX(regs, (uint16_t)buttons);
         Game_DosSetCX(regs, (uint16_t)x);
         Game_DosSetDX(regs, (uint16_t)y);

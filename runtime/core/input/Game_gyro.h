@@ -39,10 +39,12 @@
  * gravity keeps the tilt from drifting, and a call on a touch that takes the
  * pointer zeroes the offset, so the turns go on from where the finger left.
  *
- * SDL2 reads the sensor on the thread that pumps the events, and on Android
- * only on the thread that opened it: the sensor is opened, read and closed in
- * Game_GyroPump, which that thread calls before each pump.  Nothing is opened
- * while the mod is off.  Game_GyroTake may be called from any thread. */
+ * On Android a thread of its own reads the sensors, 200 times a second,
+ * whatever the frames do; Game_GyroPump starts and ends it.  SDL2 (the other
+ * hosts) reads a sensor on the thread that pumps the events: it is opened, read
+ * and closed in Game_GyroPump, which that thread calls before each pump.
+ * Nothing is opened while the mod is off.  Game_GyroTake may be called from any
+ * thread. */
 
 #if !defined(_GAME_GYRO_H_INCLUDED_)
 #define _GAME_GYRO_H_INCLUDED_
@@ -57,8 +59,8 @@ int  Game_GyroConfig(const char *key, const char *value);
 /* the thread that pumps SDL's events, before each pump: opens or closes the
  * sensor as the mod is turned on or off, and counts its motion */
 void Game_GyroPump(void);
-/* the same thread, before it ends: closes the sensor.  On Android its events
- * come through the looper of that thread, which goes with the thread: closed
+/* the same thread, before it ends: closes the sensor.  On Android the events of
+ * SDL's sensors come through the looper of that thread, which goes with the thread: closed
  * later (by SDL_Quit on another thread) it would be reached through a looper
  * that is gone (a destroyed mutex, the process aborts) */
 void Game_GyroQuit(void);

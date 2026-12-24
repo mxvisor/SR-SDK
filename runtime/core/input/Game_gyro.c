@@ -26,13 +26,25 @@
  *
  * Computes absolute pointer offset relative to the touch calibration pose
  * (q_ref), fusing SDL_SENSOR_GYRO with SDL_SENSOR_ACCEL gravity correction
- * to prevent drift when returning the device to the initial pose. */
+ * to prevent drift when returning the device to the initial pose.
+ *
+ * On Android the sensors are read past SDL (gyro_reader), on a thread of their
+ * own: 200 readings a second with the times they were made at.  SDL asks for
+ * 60, gives them no time and passes them through its one queue of events,
+ * where the main thread, which takes any event (core/Game_eventloop.c), took
+ * one in five of them.  SDL's sensors are the way of the other hosts, and
+ * Android's if the thread could not open the gyroscope. */
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
 #include <SDL.h>
+#if defined(__ANDROID__)
+#include <time.h>
+#include <android/looper.h>
+#include <android/sensor.h>
+#endif
 
 #include "Game_gyro.h"
 #include "Game_osd.h"
@@ -55,19 +67,29 @@
  * is not pulled toward a false gravity. */
 #define ACCEL_TRUST_MIN_RAD 1.0    /* rad/s: the accel is fully trusted below */
 #define ACCEL_TRUST_MAX_RAD 2.0    /* rad/s: not trusted at all above */
-/* The gyro's zero (bias) is learned over windows of rest: a window whose
- * readings scatter little (a device that lies, not one in a hand) and whose
- * mean is small (a slow steady turn scatters little too) gives its mean.
- * A threshold on single readings could not tell the noise from the bias:
- * it kept the quiet readings only, and the estimate leaned to zero.  The
- * gravity keeps the tilt anyway; the bias matters for the turn about the
- * vertical, which only it holds. */
+/* The pull moves the pointer, so it is kept out of sight: while the estimate
+ * is near the gravity it turns by no more than a small part of the device's own
+ * turn, and only a tilt that is really off (the bias, a swing) gets the whole
+ * rate.  At rest (a table) nothing is aimed and the rate is whole too. */
+#define ACCEL_HIDE_TURN     0.03   /* of the turn's speed */
+#define ACCEL_HIDE_MIN      0.001  /* rad/s: with no turn at all */
+#define ACCEL_HIDE_BELOW    0.0175 /* rad (1 degree): the error up to which it holds */
+#define ACCEL_HIDE_ABOVE    0.0525 /* rad (3 degrees): the whole rate from here */
+/* The gyro's zero (bias) is what the device reads at rest: the system has
+ * taken most of it out of the readings already (Android calibrates its
+ * gyroscope), what is left is learned only while the device lies still.  A
+ * hand is never that still, and its slow steady turn looks as a zero does: with
+ * limits that let a hand in, slow aiming was learned as the zero, slowed down
+ * and crept back after it.  So the limits are a table's, and BIAS_WINDOWS
+ * windows in a row have to agree. */
 #define BIAS_WINDOW         0.5    /* s: the window */
-#define BIAS_STILL_STD      0.01   /* rad/s: the gyro's scatter in it, each axis */
-#define BIAS_STILL_MEAN     0.02   /* rad/s: |mean| above it is a turn, not the zero */
+#define BIAS_WINDOWS        4      /* the windows in a row that give the zero */
+#define BIAS_STILL_STD      0.01   /* rad/s: the gyro's scatter in one, each axis */
 #define BIAS_ACCEL_STD      0.1    /* m/s^2: the accelerometer's scatter, each axis */
+#define BIAS_AGREE          0.003  /* rad/s: a window's mean from the ones before it */
+#define BIAS_LIMIT          0.03   /* rad/s: a larger mean is a turn, each axis */
+#define TILT_WAIT           7.5    /* s: for the first gravity, then the pose is taken as held */
 #define GYRO_READINGS       32     /* the readings a pump takes at most */
-#define BIAS_FOLLOW         0.5    /* the weight of a window after the first */
 
 typedef struct {
     double x, y, z;
@@ -90,7 +112,10 @@ static int has_ref;
 static GyroQuat q_est = { 1.0, 0.0, 0.0, 0.0 };
 static GyroQuat q_ref = { 1.0, 0.0, 0.0, 0.0 };
 static GyroVec3 gyro_bias = { 0.0, 0.0, 0.0 };
-static int bias_known;                  /* a window of rest has given it */
+/* the windows of rest in a row so far: their number and the sum of the means */
+static int rest_windows;
+static double rest_sum[3];
+static int at_rest;                     /* the last window was one of rest */
 /* the window: sums of the readings */
 static double bias_time;
 static int bias_n, bias_an;
@@ -98,13 +123,26 @@ static double bias_s[3], bias_ss[3], bias_as[3], bias_ass[3];
 /* the pump's time not yet given to a reading (none came since) */
 static double gyro_pending;
 static int tilt_done;                   /* the tilt is known from the accel */
-static int tilt_waits;                  /* pumps waited for its first reading */
+static double tilt_wait;                /* s waited for its first reading */
 
 /* the pump's own */
 static SDL_Sensor *gyro_sensor;
 static SDL_Sensor *accel_sensor;
 static int gyro_failed;                 /* no sensor: not looked for again */
 static Uint64 gyro_last;
+#if defined(__ANDROID__)
+/* The most an app may ask for with no permission of its own (Android 12) */
+#define READER_PERIOD_US    5000
+static SDL_Thread *reader_thread;
+static SDL_atomic_t reader_stop, reader_failed;
+#endif
+#ifdef GYRO_DEBUG
+/* only for a debug build (-DGYRO_DEBUG): the counts the debug print's rates */
+static unsigned dbg_pumps, dbg_readings;
+static double dbg_reading_time;         /* s: when the last reading was made (Android) */
+static double dbg_age_sum;              /* of the reading at each Game_GyroTake */
+static unsigned dbg_age_n;
+#endif
 
 static double clampd(double v, double lo, double hi)
 {
@@ -247,17 +285,25 @@ static GyroQuat integrate_gyro(GyroQuat q, GyroVec3 omega, double dt)
     return quat_normalize(quat_mul(q, dq));
 }
 
-static void bias_restart(void)
+static void window_restart(void)
 {
     bias_time = 0.0;
     bias_n = bias_an = 0;
     for (int i = 0; i < 3; i++) bias_s[i] = bias_ss[i] = bias_as[i] = bias_ass[i] = 0.0;
 }
 
-/* A window of rest gives the gyro's zero (BIAS_WINDOW) */
+static void bias_restart(void)
+{
+    window_restart();
+    rest_windows = 0;
+    at_rest = 0;
+}
+
+/* The gyro's zero from the windows of rest (BIAS_WINDOW) */
 static void bias_window(const float *g, const float *a, double seconds)
 {
-    int still = 1;
+    double mean[3], scatter[3], accel_scatter[3];
+    int agree;
 
     for (int i = 0; i < 3; i++)
     {
@@ -277,32 +323,52 @@ static void bias_window(const float *g, const float *a, double seconds)
     bias_time += seconds;
     if (bias_time < BIAS_WINDOW) return;
 
-    if (bias_n < 8) still = 0;  /* too few readings to judge */
-    GyroVec3 mean = { 0.0, 0.0, 0.0 };
-    for (int i = 0; still && i < 3; i++)
+    at_rest = bias_n >= 8;  /* fewer readings are too few to judge */
+    for (int i = 0; i < 3; i++)
     {
-        const double m = bias_s[i] / bias_n;
-        const double var = bias_ss[i] / bias_n - m * m;
-        if (fabs(m) > BIAS_STILL_MEAN || var > BIAS_STILL_STD * BIAS_STILL_STD) still = 0;
-        if (bias_an >= 8)
-        {
-            const double am = bias_as[i] / bias_an;
-            if (bias_ass[i] / bias_an - am * am > BIAS_ACCEL_STD * BIAS_ACCEL_STD) still = 0;
-        }
-        if (i == 0) mean.x = m; else if (i == 1) mean.y = m; else mean.z = m;
+        const double am = bias_an > 0 ? bias_as[i] / bias_an : 0.0;
+
+        mean[i] = bias_s[i] / bias_n;
+        scatter[i] = sqrt(fmax(bias_ss[i] / bias_n - mean[i] * mean[i], 0.0));
+        accel_scatter[i] = bias_an > 0 ? sqrt(fmax(bias_ass[i] / bias_an - am * am, 0.0)) : 0.0;
+        if (scatter[i] > BIAS_STILL_STD || accel_scatter[i] > BIAS_ACCEL_STD || fabs(mean[i]) > BIAS_LIMIT) at_rest = 0;
     }
-    if (still)
-    {
-        const double k = bias_known ? BIAS_FOLLOW : 1.0;
-        gyro_bias.x += k * (mean.x - gyro_bias.x);
-        gyro_bias.y += k * (mean.y - gyro_bias.y);
-        gyro_bias.z += k * (mean.z - gyro_bias.z);
-        bias_known = 1;
 #ifdef GYRO_DEBUG
-        fprintf(stderr, "GYRO bias %.5f %.5f %.5f (n=%d)\n", gyro_bias.x, gyro_bias.y, gyro_bias.z, bias_n);
+    fprintf(stderr, "GYRO window n=%d mean=%.5f %.5f %.5f std=%.5f %.5f %.5f accel std=%.4f %.4f %.4f rest=%d\n", bias_n,
+            mean[0], mean[1], mean[2], scatter[0], scatter[1], scatter[2],
+            accel_scatter[0], accel_scatter[1], accel_scatter[2], at_rest);
 #endif
+    window_restart();
+
+    agree = at_rest && rest_windows > 0;
+    for (int i = 0; agree && i < 3; i++)
+    {
+        if (fabs(mean[i] - rest_sum[i] / rest_windows) > BIAS_AGREE) agree = 0;
     }
-    bias_restart();
+    if (!agree) rest_windows = 0;
+    if (!at_rest) return;
+    for (int i = 0; i < 3; i++) rest_sum[i] = (rest_windows > 0 ? rest_sum[i] : 0.0) + mean[i];
+    if (++rest_windows < BIAS_WINDOWS) return;
+
+    gyro_bias.x = rest_sum[0] / rest_windows;
+    gyro_bias.y = rest_sum[1] / rest_windows;
+    gyro_bias.z = rest_sum[2] / rest_windows;
+    rest_windows = 0;
+#ifdef GYRO_DEBUG
+    fprintf(stderr, "GYRO bias %.5f %.5f %.5f\n", gyro_bias.x, gyro_bias.y, gyro_bias.z);
+#endif
+}
+
+/* The share of the gravity's error (rad) corrected in a step of seconds, at
+ * most: factor, less while the pull would be seen (ACCEL_HIDE_TURN) */
+static double hide_pull(double factor, double error, double turn, double seconds)
+{
+    const double hidden = (ACCEL_HIDE_TURN * turn + ACCEL_HIDE_MIN) * seconds;
+    double whole;
+
+    if (at_rest || factor * error <= hidden) return factor;
+    whole = clampd((error - ACCEL_HIDE_BELOW) / (ACCEL_HIDE_ABOVE - ACCEL_HIDE_BELOW), 0.0, 1.0);
+    return whole * factor + (1.0 - whole) * hidden / error;
 }
 
 /* Call on touch/pointer down to set current pose as zero offset */
@@ -333,23 +399,43 @@ int Game_GyroConfig(const char *key, const char *value)
     return 0;
 }
 
+/* The fusion begins anew: the pose of the first readings is the start */
+static void fusion_open(void)
+{
+    SDL_AtomicLock(&gyro_lock);
+    q_est = quat_identity();
+    q_ref = quat_identity();
+    /* gyro_bias is kept: the device is the same and so is
+     * its temperature, so a mod's off/on keeps the learned zero (only the
+     * first run starts from none) */
+    has_ref = 0;
+    SDL_AtomicUnlock(&gyro_lock);
+    tilt_done = 0;
+    tilt_wait = 0.0;
+    bias_restart();
+    SDL_AtomicSet(&gyro_open, 1);
+}
+
+static void fusion_close(void)
+{
+    SDL_AtomicSet(&gyro_open, 0);
+    SDL_AtomicLock(&gyro_lock);
+    gyro_abs_x = gyro_abs_y = 0.0;
+    has_ref = 0;
+    SDL_AtomicUnlock(&gyro_lock);
+}
+
 static void gyro_close(void)
 {
     if (gyro_sensor != NULL) SDL_SensorClose(gyro_sensor);
     if (accel_sensor != NULL) SDL_SensorClose(accel_sensor);
     gyro_sensor = NULL;
     accel_sensor = NULL;
-    SDL_AtomicSet(&gyro_open, 0);
     SDL_EventState(SDL_SENSORUPDATE, SDL_IGNORE);
     SDL_FlushEvent(SDL_SENSORUPDATE);
     gyro_pending = 0.0;
-
-    SDL_AtomicLock(&gyro_lock);
-    gyro_abs_x = gyro_abs_y = 0.0;
-    has_ref = 0;
-    SDL_AtomicUnlock(&gyro_lock);
-    tilt_done = 0;
-    tilt_waits = 0;
+    fusion_close();
+    SDL_QuitSubSystem(SDL_INIT_SENSOR);
 }
 
 static void gyro_start(void)
@@ -398,93 +484,16 @@ static void gyro_start(void)
             SDL_SensorGetName(gyro_sensor),
             accel_sensor != NULL ? SDL_SensorGetName(accel_sensor) : "none");
 
-    SDL_AtomicLock(&gyro_lock);
-    q_est = quat_identity();
-    q_ref = quat_identity();
-    /* gyro_bias and bias_known are kept: the device is the same and so is
-     * its temperature, so a mod's off/on keeps the learned zero instead of
-     * re-learning it from scratch (only the first run starts from zero) */
-    has_ref = 0;
-    SDL_AtomicUnlock(&gyro_lock);
-    tilt_done = 0;
-    tilt_waits = 0;
-    bias_restart();
     gyro_last = SDL_GetPerformanceCounter();
-    SDL_AtomicSet(&gyro_open, 1);
+    fusion_open();
 }
 
-void Game_GyroPump(void)
+/* The readings of the gyroscope (rad/s), made over the last seconds, into the
+ * pose and the offset.  a_data: the accelerometer's last reading (zeros before
+ * the first one), NULL with no accelerometer. */
+static void gyro_feed(const float (*g_list)[3], int g_count, double seconds, const float *a_data)
 {
-    float a_data[3];
-    int has_accel = 0;
-    double seconds;
-    Uint64 now;
-
-    if (!SDL_AtomicGet(&gyro_wanted))
-    {
-        if (gyro_sensor != NULL)
-        {
-            gyro_close();
-            SDL_QuitSubSystem(SDL_INIT_SENSOR);
-        }
-        return;
-    }
-    if (gyro_sensor == NULL)
-    {
-        if (!gyro_failed) gyro_start();
-        return;
-    }
-
-    now = SDL_GetPerformanceCounter();
-    seconds = (double)(now - gyro_last) / (double)SDL_GetPerformanceFrequency();
-    gyro_last = now;
-
-    /* Every reading of the gyro, from the queue: SDL keeps only the last
-     * one in the sensor, and the pump is not always faster than the sensor.
-     * SDL2 on Android gives them no time (timestamp_us 0): the time since
-     * the last reading is shared out evenly among the ones that came. */
-    float g_list[GYRO_READINGS][3];
-    int g_count = 0;
-    SDL_SensorID gyro_id = SDL_SensorGetInstanceID(gyro_sensor);
-    SDL_Event events[16];
-    int got;
-
-    SDL_SensorUpdate();
-    while ((got = SDL_PeepEvents(events, 16, SDL_GETEVENT, SDL_SENSORUPDATE, SDL_SENSORUPDATE)) > 0)
-    {
-        for (int e = 0; e < got; e++)
-        {
-            if (events[e].sensor.which != gyro_id) continue;
-            if (g_count == GYRO_READINGS)
-            {
-                /* more than the pump's share: the oldest go */
-                SDL_memmove(g_list[0], g_list[1], sizeof(g_list[0]) * (GYRO_READINGS - 1));
-                g_count--;
-            }
-            SDL_memcpy(g_list[g_count++], events[e].sensor.data, sizeof(g_list[0]));
-        }
-    }
-
-    /* a pause of the program (Android parks the pump) is no turn: what
-     * came during it goes */
-    if (seconds <= 0.0 || seconds > 0.1)
-    {
-        gyro_pending = 0.0;
-        return;
-    }
-    gyro_pending += seconds;
-    if (g_count == 0)
-    {
-        if (gyro_pending > 0.1) gyro_pending = 0.0;
-        return;
-    }
-    seconds = gyro_pending;
-    gyro_pending = 0.0;
-
-    if (accel_sensor != NULL && SDL_SensorGetData(accel_sensor, a_data, 3) == 0)
-    {
-        has_accel = 1;
-    }
+    const int has_accel = a_data != NULL;
 
     /* the fastest reading of the batch: the trust in the gravity */
     double g_mag = 0.0;
@@ -531,7 +540,7 @@ void Game_GyroPump(void)
             SDL_AtomicUnlock(&gyro_lock);
             tilt_done = 1;
         }
-        else if (accel_sensor == NULL || ++tilt_waits > 600)
+        else if (!has_accel || (tilt_wait += seconds) > TILT_WAIT)
         {
             /* No accel device, or seconds of readings with no gravity in
              * them (a sensor that has not started): the pose as it is held.
@@ -545,27 +554,24 @@ void Game_GyroPump(void)
     /* each reading over its share of the time */
     const double dt = seconds / g_count;
     GyroQuat q_pred = q_est;
-#ifdef GYRO_DEBUG
-    double step_deg = 0.0; /* the gyro's turn of this pump */
-#endif
+    double step = 0.0; /* rad: the gyro's turn of this pump */
     for (int k = 0; k < g_count; k++)
     {
-        bias_window(g_list[k], has_accel ? a_data : NULL, dt);
+        bias_window(g_list[k], a_data, dt);
         GyroVec3 omega = {
             (double)g_list[k][0] - gyro_bias.x,
             (double)g_list[k][1] - gyro_bias.y,
             (double)g_list[k][2] - gyro_bias.z
         };
         q_pred = integrate_gyro(q_pred, omega, dt);
-#ifdef GYRO_DEBUG
-        step_deg += sqrt(omega.x * omega.x + omega.y * omega.y + omega.z * omega.z) * dt * 57.29577951308232;
-#endif
+        step += sqrt(omega.x * omega.x + omega.y * omega.y + omega.z * omega.z) * dt;
     }
     GyroQuat q_new = q_pred;
 #ifdef GYRO_DEBUG
     /* Only for a debug build (-DGYRO_DEBUG): the extra trig and the log
      * keep out of the release's hot input path. */
-    double corr_deg = 0.0; /* the gravity correction's turn */
+    double corr_deg = 0.0; /* the error against the gravity */
+    double pull_deg = 0.0; /* a second: the correction's turn */
     double delta_deg = 0.0; /* the turn from the calibration pose */
 #endif
 
@@ -597,9 +603,12 @@ void Game_GyroPump(void)
          * false gravity. */
         factor *= clampd((ACCEL_TRUST_MAX_RAD - g_mag) /
                          (ACCEL_TRUST_MAX_RAD - ACCEL_TRUST_MIN_RAD), 0.0, 1.0);
+        const double error = 2.0 * acos(clampd(fabs(corr.w), -1.0, 1.0));
+        factor = hide_pull(factor, error, step / seconds, seconds);
         q_new = quat_normalize(quat_mul(q_pred, quat_scale(corr, clampd(factor, 0.0, 1.0))));
 #ifdef GYRO_DEBUG
-        corr_deg = 2.0 * acos(clampd(fabs(corr.w), -1.0, 1.0)) * 57.29577951308232;
+        corr_deg = error * 57.29577951308232;
+        pull_deg = factor * corr_deg / seconds;
 #endif
     }
 
@@ -649,7 +658,7 @@ void Game_GyroPump(void)
         delta_deg = 2.0 * acos(clampd(q_delta.w, -1.0, 1.0)) * 57.29577951308232;
 #endif
 
-        double scale = 0.3 * (double)SDL_AtomicGet(&gyro_speed);
+        const double scale = 0.3 * (double)SDL_AtomicGet(&gyro_speed);
         gyro_abs_x = -up_ang * scale;
         gyro_abs_y = -right_ang * scale * 4.0 / 3.0;
     }
@@ -660,31 +669,240 @@ void Game_GyroPump(void)
     }
 
 #ifdef GYRO_DEBUG
-    /* The sensor's readings and the offset, ten times a second */
+    /* The sensor's readings and the offset, ten times a second.  rate is the
+     * readings per second over the window (the sensor's frequency), pumps the
+     * pump's own rate, n the readings this pump took at once. */
     {
-        static Uint64 next_log;
+        static Uint64 next_log, prev_log;
+        static unsigned last_pumps, last_readings;
         Uint64 t = SDL_GetPerformanceCounter();
         if (t >= next_log)
         {
+            const double dt = (double)(t - prev_log) / (double)SDL_GetPerformanceFrequency();
+            if (dt > 0.0)
+                fprintf(stderr,
+                        "GYRO rate=%.0f/s pumps=%.0f/s n=%d g=%.4f %.4f %.4f |a|=%.3f bias=%.4f %.4f %.4f | "
+                        "step=%.3f corr=%.3f pull=%.3f delta=%.3f abs=%.4f %.4f age=%.1f\n",
+                        (double)(dbg_readings - last_readings) / dt,
+                        (double)(dbg_pumps - last_pumps) / dt, g_count,
+                        g_list[g_count - 1][0], g_list[g_count - 1][1], g_list[g_count - 1][2], a_norm,
+                        gyro_bias.x, gyro_bias.y, gyro_bias.z,
+                        step * 57.29577951308232, corr_deg, pull_deg, delta_deg, gyro_abs_x, gyro_abs_y,
+                        dbg_age_n > 0 ? 1e3 * dbg_age_sum / dbg_age_n : 0.0);
+            dbg_age_sum = 0.0;
+            dbg_age_n = 0;
             next_log = t + SDL_GetPerformanceFrequency() / 10;
-            fprintf(stderr,
-                    "GYRO g=%.4f %.4f %.4f |a|=%.3f bias=%.4f %.4f %.4f | step=%.3f corr=%.3f delta=%.3f abs=%.4f %.4f\n",
-                    g_list[g_count - 1][0], g_list[g_count - 1][1], g_list[g_count - 1][2], a_norm,
-                    gyro_bias.x, gyro_bias.y, gyro_bias.z,
-                    step_deg, corr_deg, delta_deg, gyro_abs_x, gyro_abs_y);
+            prev_log = t;
+            last_pumps = dbg_pumps;
+            last_readings = dbg_readings;
         }
     }
 #endif
     SDL_AtomicUnlock(&gyro_lock);
 }
 
+#if defined(__ANDROID__)
+#ifdef GYRO_DEBUG
+/* the clock of a sensor's times */
+static double boot_seconds(void)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
+}
+#endif
+
+/* The thread of the sensors: a queue of the two, on a looper of its own */
+static int gyro_reader(void *data)
+{
+    ASensorManager *manager = ASensorManager_getInstance();
+    ALooper *looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+    const ASensor *gyro = NULL, *accel = NULL;
+    ASensorEventQueue *queue = NULL;
+    float a_data[3] = { 0.0f, 0.0f, 0.0f };
+    int64_t last = 0;
+
+    (void)data;
+    if (manager != NULL && looper != NULL)
+    {
+        gyro = ASensorManager_getDefaultSensor(manager, ASENSOR_TYPE_GYROSCOPE);
+        accel = ASensorManager_getDefaultSensor(manager, ASENSOR_TYPE_ACCELEROMETER);
+        if (gyro != NULL) queue = ASensorManager_createEventQueue(manager, looper, 1, NULL, NULL);
+    }
+    if (queue == NULL || ASensorEventQueue_enableSensor(queue, gyro) < 0)
+    {
+        if (queue != NULL) ASensorManager_destroyEventQueue(manager, queue);
+        SDL_AtomicSet(&reader_failed, 1);
+        return 1;
+    }
+    /* a rate that is refused leaves the default one: the times still hold */
+    ASensorEventQueue_setEventRate(queue, gyro, READER_PERIOD_US);
+    if (accel != NULL && ASensorEventQueue_enableSensor(queue, accel) >= 0)
+        ASensorEventQueue_setEventRate(queue, accel, READER_PERIOD_US);
+    else
+        accel = NULL;
+    fprintf(stderr, "Gyro_Mouse: gyro=%s, accel=%s, read directly\n",
+            ASensor_getName(gyro), accel != NULL ? ASensor_getName(accel) : "none");
+    SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+    fusion_open();
+
+    while (!SDL_AtomicGet(&reader_stop))
+    {
+        ASensorEvent events[16];
+        ssize_t got;
+
+        /* it wakes with no reading too, to see reader_stop */
+        ALooper_pollOnce(50, NULL, NULL, NULL);
+#ifdef GYRO_DEBUG
+        dbg_pumps++;
+#endif
+        while ((got = ASensorEventQueue_getEvents(queue, events, 16)) > 0)
+        {
+            for (ssize_t i = 0; i < got; i++)
+            {
+                if (events[i].type == ASENSOR_TYPE_ACCELEROMETER)
+                {
+                    SDL_memcpy(a_data, events[i].data, sizeof(a_data));
+                }
+                else if (events[i].type == ASENSOR_TYPE_GYROSCOPE)
+                {
+                    const double seconds = 1e-9 * (double)(events[i].timestamp - last);
+                    float reading[1][3];
+
+                    SDL_memcpy(reading[0], events[i].data, sizeof(reading[0]));
+                    last = events[i].timestamp;
+#ifdef GYRO_DEBUG
+                    dbg_readings++;
+                    SDL_AtomicLock(&gyro_lock);
+                    dbg_reading_time = 1e-9 * (double)last;
+                    SDL_AtomicUnlock(&gyro_lock);
+#endif
+                    /* the first one, or a pause of the program (Android keeps
+                     * the sensors from one in the background): no turn */
+                    if (seconds <= 0.0 || seconds > 0.1) continue;
+                    gyro_feed(reading, 1, seconds, accel != NULL ? a_data : NULL);
+                }
+            }
+        }
+    }
+
+    ASensorEventQueue_disableSensor(queue, gyro);
+    if (accel != NULL) ASensorEventQueue_disableSensor(queue, accel);
+    ASensorManager_destroyEventQueue(manager, queue);
+    fusion_close();
+    return 0;
+}
+
+static void reader_close(void)
+{
+    if (reader_thread == NULL) return;
+    SDL_AtomicSet(&reader_stop, 1);
+    SDL_WaitThread(reader_thread, NULL);
+    reader_thread = NULL;
+}
+
+/* Nonzero while the thread reads the sensors, or is about to; it is started here */
+static int reader_open(void)
+{
+    if (SDL_AtomicGet(&reader_failed))
+    {
+        reader_close();
+        return 0;
+    }
+    if (reader_thread != NULL) return 1;
+    SDL_AtomicSet(&reader_stop, 0);
+    reader_thread = SDL_CreateThread(gyro_reader, "gyroscope", NULL);
+    if (reader_thread == NULL) SDL_AtomicSet(&reader_failed, 1);
+    return reader_thread != NULL;
+}
+#endif
+
+void Game_GyroPump(void)
+{
+    float a_data[3] = { 0.0f, 0.0f, 0.0f };
+    double seconds;
+    Uint64 now;
+
+    if (!SDL_AtomicGet(&gyro_wanted))
+    {
+#if defined(__ANDROID__)
+        reader_close();
+#endif
+        if (gyro_sensor != NULL) gyro_close();
+        return;
+    }
+#if defined(__ANDROID__)
+    if (reader_open()) return;
+#endif
+    if (gyro_sensor == NULL)
+    {
+        if (!gyro_failed) gyro_start();
+        return;
+    }
+
+    now = SDL_GetPerformanceCounter();
+    seconds = (double)(now - gyro_last) / (double)SDL_GetPerformanceFrequency();
+    gyro_last = now;
+#ifdef GYRO_DEBUG
+    dbg_pumps++;
+#endif
+
+    /* Every reading of the gyro, from the queue: SDL keeps only the last
+     * one in the sensor, and the pump is not always faster than the sensor.
+     * SDL2 on Android gives them no time (timestamp_us 0): the time since
+     * the last reading is shared out evenly among the ones that came. */
+    float g_list[GYRO_READINGS][3];
+    int g_count = 0;
+    SDL_SensorID gyro_id = SDL_SensorGetInstanceID(gyro_sensor);
+    SDL_Event events[16];
+    int got;
+
+    SDL_SensorUpdate();
+    while ((got = SDL_PeepEvents(events, 16, SDL_GETEVENT, SDL_SENSORUPDATE, SDL_SENSORUPDATE)) > 0)
+    {
+        for (int e = 0; e < got; e++)
+        {
+            if (events[e].sensor.which != gyro_id) continue;
+            if (g_count == GYRO_READINGS)
+            {
+                /* more than the pump's share: the oldest go */
+                SDL_memmove(g_list[0], g_list[1], sizeof(g_list[0]) * (GYRO_READINGS - 1));
+                g_count--;
+            }
+            SDL_memcpy(g_list[g_count++], events[e].sensor.data, sizeof(g_list[0]));
+        }
+    }
+#ifdef GYRO_DEBUG
+    dbg_readings += g_count;
+#endif
+
+    /* a pause of the program (Android parks the pump) is no turn: what
+     * came during it goes */
+    if (seconds <= 0.0 || seconds > 0.1)
+    {
+        gyro_pending = 0.0;
+        return;
+    }
+    gyro_pending += seconds;
+    if (g_count == 0)
+    {
+        if (gyro_pending > 0.1) gyro_pending = 0.0;
+        return;
+    }
+    seconds = gyro_pending;
+    gyro_pending = 0.0;
+
+    if (accel_sensor != NULL) SDL_SensorGetData(accel_sensor, a_data, 3);
+    gyro_feed(g_list, g_count, seconds, accel_sensor != NULL ? a_data : NULL);
+}
+
 void Game_GyroQuit(void)
 {
-    if (gyro_sensor != NULL)
-    {
-        gyro_close();
-        SDL_QuitSubSystem(SDL_INIT_SENSOR);
-    }
+#if defined(__ANDROID__)
+    reader_close();
+#endif
+    if (gyro_sensor != NULL) gyro_close();
 }
 
 int Game_GyroMod(void)
@@ -703,6 +921,13 @@ void Game_GyroTake(double *dx, double *dy)
     SDL_AtomicLock(&gyro_lock);
     *dx = gyro_abs_x;
     *dy = gyro_abs_y;
+#if defined(GYRO_DEBUG) && defined(__ANDROID__)
+    if (dbg_reading_time > 0.0)
+    {
+        dbg_age_sum += boot_seconds() - dbg_reading_time;
+        dbg_age_n++;
+    }
+#endif
     SDL_AtomicUnlock(&gyro_lock);
 #if defined(GAME_GYRO_INVERT)
     /* a game that turns by the pointer's way from the centre may turn the
