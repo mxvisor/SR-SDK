@@ -638,6 +638,8 @@ static int dpmi_call(Game_DosRegs *regs)
     case 0x0007:    /* set segment base */
     case 0x0008:    /* set segment limit */
     case 0x0009:    /* set access rights */
+        /* of a descriptor the flat model does not have */
+        break;
     case 0x0101:
         /* Free a DOS block: DX = its selector, its segment here. */
         if (!Game_DosMemFree(Game_DosDX(regs))) {

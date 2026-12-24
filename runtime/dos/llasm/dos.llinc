@@ -43,6 +43,13 @@ macro LSL reg, sel
     load \reg, Game_DosDsLimit, 4
 endm
 
+; lar reg, sel: the access rights of a flat 32-bit data segment (present, DPL 3, writable,
+; 32-bit, 4 KiB pages), whatever the selector: a DOS4GW program copies them into a selector
+; it makes (DPMI 0009h, which the flat model leaves as it is)
+macro LAR reg, sel
+    mov \reg, 0x00cff300
+endm
+
 ; sidt [adr]: the limit (2 bytes), then the base (4 bytes)
 macro SIDT adr
     mov tmp1, 0x07ff
