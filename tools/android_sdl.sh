@@ -54,7 +54,11 @@ mkdir -p "$WORK"
 # fetch <url> <file> <sha256>: downloads once, checks every time
 fetch() {
     if [ ! -f "$WORK/$2" ]; then
-        curl -fL -o "$WORK/$2.part" "$1"
+        if [ -n "${SRDK_SDL_SOURCES:-}" ] && [ -f "$SRDK_SDL_SOURCES/$2" ]; then
+            cp "$SRDK_SDL_SOURCES/$2" "$WORK/$2.part"
+        else
+            curl -fL -o "$WORK/$2.part" "$1"
+        fi
         mv "$WORK/$2.part" "$WORK/$2"
     fi
     echo "$3  $WORK/$2" | sha256sum -c - >/dev/null || {

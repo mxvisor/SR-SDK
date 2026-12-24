@@ -109,7 +109,8 @@ def main():
     parser = argparse.ArgumentParser(description='Builds the Android APK of a game.')
     parser.add_argument('--data', help="the game's data directory (default <build>/distrib/data)")
     parser.add_argument('--out', help='the APK to write (default <build>/distrib/<dist_name>-android-arm64.apk)')
-    parser.add_argument('--build', default='build', help='the build directory (default build)')
+    parser.add_argument('--build', default=os.environ.get('BUILD_DIR', 'build'),
+                        help='the build directory (default build or $BUILD_DIR)')
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1)
     parser.add_argument('--target', default='default',
                         help='the target of a repository of several (game-<target>/, scons/game.py; default the main one, game/)')

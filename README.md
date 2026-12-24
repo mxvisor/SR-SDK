@@ -106,6 +106,7 @@ make linux        # build/bin/x64-linux/<program>-x64
 make windows      # the MinGW-w64 build, with the SDL DLLs
 make distrib      # the release archive: both programs and the game directory
 make apk          # Android, arm64 (ANDROID_HOME)
+make docker-image # build the local Docker build environment
 ./run-sdl.sh      # run the port on build/distrib/data; it writes into build/run
 ```
 
@@ -120,6 +121,12 @@ make apk          # Android, arm64 (ANDROID_HOME)
   `fluid-soundfont-gm` (`soundfont-fluid` on Arch), or the file in `$SR_SOUNDFONT`
 - for Android: the Android SDK with an NDK and a JDK, CMake, Ninja and curl
   (SDL itself is downloaded and built by `tools/android_sdl.sh`)
+
+Alternatively, `make docker-image` builds the `srdk-build` image with the complete
+toolchain. `SRDK_DOCKER=1 make linux windows` runs a build in it, and
+`SRDK_DOCKER=auto` (the default) uses Docker when the requested local toolchain is
+missing. Use `SRDK_MOUNT=../iso` for disc data outside the repository. See
+[`tools/docker/README.md`](tools/docker/README.md), including the WSL2 layout.
 
 No D compiler is needed: llasm IR is translated by `llasm/llasm.py`, a Python version of
 SR's `llasm` that is developed here.
