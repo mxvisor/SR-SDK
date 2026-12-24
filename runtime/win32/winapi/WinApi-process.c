@@ -55,6 +55,7 @@
 #include "WinDirect.h"
 #endif
 
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -670,10 +671,22 @@ uint32_t CCALL LocalFree_c(uint32_t a0)
  * VirtualAlloc(addr, size, MEM_COMMIT) -- and crucially checks that the commit
  * returns the exact requested address (`cmp eax, edi` after the call).  So we map
  * the whole reserve range up front and let commits return their address. */
-#define VA_MAX_RESERVE 128
-typedef struct { uint32_t base; uint32_t size; void *raw; } va_reserve_t;
-static va_reserve_t va_res[VA_MAX_RESERVE];
-static int va_res_n = 0;
+typedef struct va_block { struct va_block *next; uint32_t base; void *raw; } va_block;
+static va_block *va_blocks = NULL;      /* what VirtualFree(MEM_RELEASE) gives back */
+static pthread_mutex_t va_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void va_remember(uint32_t base, void *raw)
+{
+    va_block *block = (va_block *)malloc(sizeof(*block));
+
+    if (block == NULL) return;
+    block->base = base;
+    block->raw = raw;
+    pthread_mutex_lock(&va_lock);
+    block->next = va_blocks;
+    va_blocks = block;
+    pthread_mutex_unlock(&va_lock);
+}
 
 uint32_t CCALL VirtualAlloc_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
 {
@@ -690,8 +703,10 @@ uint32_t CCALL VirtualAlloc_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3
             return a0;
         }
         mem = x86_malloc(a1);
-        if (mem != NULL) memset(mem, 0, a1);
+        if (mem == NULL) return 0;
+        memset(mem, 0, a1);
         r = GUEST_ADDR(mem);
+        va_remember(r, mem);
         return r;
     }
 
@@ -709,13 +724,7 @@ uint32_t CCALL VirtualAlloc_c(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3
         base = (GUEST_ADDR(raw) + 0xffffu) & ~0xffffu;
         mem = GUEST_MEM(base);
         memset(mem, 0, a1);
-        if (va_res_n < VA_MAX_RESERVE)
-        {
-            va_res[va_res_n].base = base;
-            va_res[va_res_n].size = a1;
-            va_res[va_res_n].raw = raw;
-            va_res_n++;
-        }
+        va_remember(base, raw);
         return base;
     }
 }
@@ -726,17 +735,24 @@ uint32_t CCALL VirtualFree_c(uint32_t a0, uint32_t a1, uint32_t a2)
     if (a0 == 0) return 1;
     if (a2 & 0x00008000u) /* MEM_RELEASE */
     {
-        int i;
-        for (i = 0; i < va_res_n; i++)
+        va_block **link, *block;
+
+        pthread_mutex_lock(&va_lock);
+        for (link = &va_blocks; (block = *link) != NULL; link = &block->next)
         {
-            if (va_res[i].base == a0)
+            if (block->base == a0)
             {
-                x86_free(va_res[i].raw);
-                va_res[i].base = 0;
-                return 1;
+                *link = block->next;
+                break;
             }
         }
-        /* not a tracked reserve base: nothing to release */
+        pthread_mutex_unlock(&va_lock);
+        /* NULL: not the base of a block, nothing to release */
+        if (block != NULL)
+        {
+            x86_free(block->raw);
+            free(block);
+        }
         return 1;
     }
     /* MEM_DECOMMIT: our reserve range stays mapped, so this is a no-op */
