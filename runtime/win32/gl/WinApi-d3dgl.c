@@ -156,7 +156,7 @@ static int present_w = 0, present_h = 0;
 static uint32_t gl_state[MAX_GL_STATES];
 
 static GLuint draw_prog = 0;
-static GLint u_scale, u_mode, u_alphatest, u_afunc, u_aref, u_fog, u_fogcolor, u_clampuv, u_quant;
+static GLint u_scale, u_mode, u_alphatest, u_afunc, u_aref, u_fog, u_fogcolor, u_clampuv, u_quant, u_flatz;
 static GLint a_box = -1;
 
 /* what a primitive call gives is one glDrawArrays; f is the vertex fog, 1 no fog;
@@ -172,6 +172,7 @@ static uint32_t batch_n = 0, batch_max = 0;
 
 static const char draw_vs[] =
     "uniform vec2 u_scale;\n"
+    "uniform int u_flatz;\n"
     "attribute vec4 a_pos;\n"
     "attribute vec3 a_stq;\n"
     "attribute vec4 a_col;\n"
@@ -181,7 +182,8 @@ static const char draw_vs[] =
     "varying float v_fog;\n"
     "varying vec4 v_box;\n"
     "void main() {\n"
-    "    gl_Position = vec4(a_pos.xy * u_scale - 1.0, a_pos.z * 2.0 - 1.0, 1.0);\n"
+    "    float z = (u_flatz != 0) ? 0.0 : (a_pos.z * 2.0 - 1.0);\n"
+    "    gl_Position = vec4(a_pos.xy * u_scale - 1.0, z, 1.0);\n"
     "    v_stq = a_stq;\n"
     "    v_box = a_box;\n"
     "    v_col = a_col;\n"
@@ -269,6 +271,7 @@ int Winapi_D3dGLContext(struct SDL_Window *window)
         u_fogcolor = glGetUniformLocation(draw_prog, "u_fogcolor");
         u_clampuv = glGetUniformLocation(draw_prog, "u_clampuv");
         u_quant = glGetUniformLocation(draw_prog, "u_quant");
+        u_flatz = glGetUniformLocation(draw_prog, "u_flatz");
         a_box = glGetAttribLocation(draw_prog, "a_box");
     }
     if (draw_prog == 0) return 0;
@@ -1001,6 +1004,9 @@ static void gl_apply_draw_state(int textured)
     glDisable(GL_CULL_FACE);
 
     glUseProgram(draw_prog);
+    /* without a Z test the game may leave anything in sz (its w, above 1), and
+     * the depth clipping would take the triangle away */
+    glUniform1i(u_flatz, (scene_has_z && (gl_state[RS_ZENABLE] != 0)) ? 0 : 1);
     glUniform2f(u_scale, 2.0f / (float)scene_w, 2.0f / (float)scene_h);
     /* the alpha test (D3DCMP_ALWAYS, 8, and unknown functions draw everything) */
     glUniform1i(u_afunc, ((gl_state[RS_ALPHATESTENABLE] != 0) && (gl_state[RS_ALPHAFUNC] >= 1) && (gl_state[RS_ALPHAFUNC] <= 7))
