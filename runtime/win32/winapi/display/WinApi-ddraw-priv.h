@@ -74,6 +74,7 @@ struct IDirectDrawSurface_c {
     struct IDirectDrawClipper_c *clipper;
     struct IDirectDrawSurface_c *lpBackbuffer;
     uint32_t caps;                  /* DDSCAPS_* the surface was made with */
+    uint32_t texture_memory;        /* what it takes of the video memory for textures, 0 when it is not counted */
     int zbuffer;                    /* a Z-buffer (pixel format DDPF_ZBUFFER) */
     struct IDirectDrawSurface_c *zsurf;  /* the Z-buffer attached to this surface */
     struct IDirectDrawSurface_c *lpmip;  /* the next mip level of a texture (the chain we own) */
@@ -90,5 +91,7 @@ struct IDirectDrawSurface_c {
 };
 
 uint32_t Winapi_DDrawCopyLevels(struct IDirectDrawSurface_c *dst, struct IDirectDrawSurface_c *src);
+void Winapi_DDrawTextureLoaded(struct IDirectDrawSurface_c *s);     /* with its levels: takes video memory */
+void Winapi_DDrawTextureUnloaded(struct IDirectDrawSurface_c *s);
 
 #endif

@@ -2944,9 +2944,10 @@ uint32_t CCALL IDirect3DTexture_Load_c(void *lpThis, void *a1)
     return IDirect3DTexture2_Load_c(((d3d_texture1 *)lpThis)->tex, ((d3d_texture1 *)a1)->tex);
 }
 
-uint32_t CCALL IDirect3DTexture_Unload_c(void */*lpThis*/)
+uint32_t CCALL IDirect3DTexture_Unload_c(void *lpThis)
 {
     d3d_log("D3D: IDirect3DTexture::Unload\n");
+    Winapi_DDrawTextureUnloaded(((d3d_texture1 *)lpThis)->tex->surface);
     return D3D_OK;
 }
 
@@ -2994,6 +2995,7 @@ static uint32_t texture_load(struct IDirectDrawSurface_c *dst, struct IDirectDra
         }
     }
     dst->texture_gen++;
+    Winapi_DDrawTextureLoaded(dst);
     return D3D_OK;
 }
 

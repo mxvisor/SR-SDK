@@ -574,9 +574,37 @@ static struct IDirectDrawSurface_c *NewSurface(struct IDirectDraw_c *dd, uint32_
     return s;
 }
 
+/* the video memory the textures take (GetAvailableVidMem): a surface counts once
+ * it has its memory, one made with DDSCAPS_ALLOCONLOAD from its Load on */
+static uint64_t texture_memory_used = 0;
+
+static void CountTexture(struct IDirectDrawSurface_c *s)
+{
+    if (((s->caps & DDSCAPS_TEXTURE) == 0) || (s->caps & DDSCAPS_SYSTEMMEMORY) || (s->texture_memory != 0)) return;
+    s->texture_memory = s->pitch * s->height;
+    texture_memory_used += s->texture_memory;
+}
+
+static void UncountTexture(struct IDirectDrawSurface_c *s)
+{
+    texture_memory_used -= s->texture_memory;
+    s->texture_memory = 0;
+}
+
+void Winapi_DDrawTextureLoaded(struct IDirectDrawSurface_c *s)
+{
+    for (; s != NULL; s = s->lpmip) CountTexture(s);
+}
+
+void Winapi_DDrawTextureUnloaded(struct IDirectDrawSurface_c *s)
+{
+    for (; s != NULL; s = s->lpmip) UncountTexture(s);
+}
+
 static void FreeSurface(struct IDirectDrawSurface_c *s)
 {
     if (front_locked == s) front_locked = NULL;
+    UncountTexture(s);
     if (s->private_data != NULL) free(s->private_data);
     if (s->palette != NULL) IDirectDrawPalette_Release_c(s->palette);
     if (s->clipper != NULL) IDirectDrawClipper_Release_c(s->clipper);
@@ -1256,7 +1284,7 @@ static uint32_t CreateSurface(struct IDirectDraw_c *lpThis, struct _ddsurfacedes
             h = (h > 1) ? h / 2 : 1;
             m = NewSurface(lpThis, w, h, bpp);
             if (m == NULL) break;
-            m->caps = (lpDDSurfaceDesc->ddsCaps.dwCaps & DDSCAPS_TEXTURE) | DDSCAPS_MIPMAP;
+            m->caps = (lpDDSurfaceDesc->ddsCaps.dwCaps & (DDSCAPS_TEXTURE | DDSCAPS_SYSTEMMEMORY)) | DDSCAPS_MIPMAP;
             m->rmask = s->rmask; m->gmask = s->gmask; m->bmask = s->bmask; m->amask = s->amask;
             m->mip_base = s;
             prev->lpmip = m;                /* the chain's own reference */
@@ -1264,6 +1292,7 @@ static uint32_t CreateSurface(struct IDirectDraw_c *lpThis, struct _ddsurfacedes
             s->mip_count = i + 1;
         }
     }
+    if ((s->caps & DDSCAPS_ALLOCONLOAD) == 0) Winapi_DDrawTextureLoaded(s);
 
     *lplpDDSurface = s;
     return DD_OK;
@@ -1512,10 +1541,17 @@ uint32_t CCALL IDirectDraw_SetDisplayMode_c(struct IDirectDraw_c *lpThis, uint32
 
 uint32_t CCALL IDirectDraw_GetAvailableVidMem_c(struct IDirectDraw_c *lpThis, void * lpDDSCaps, uint32_t * lpdwTotal, uint32_t * lpdwFree)
 {
-    lpThis = DDBase(lpThis);
-    (void)lpThis; (void)lpDDSCaps;
-    if (lpdwTotal != NULL) *lpdwTotal = 16 * 1024 * 1024;
-    if (lpdwFree != NULL) *lpdwFree = 16 * 1024 * 1024;
+    const uint32_t total = 16 * 1024 * 1024;
+    uint32_t used = 0;
+
+    (void)lpThis;
+    /* a program that loads textures while there is room has to see it shrink */
+    if ((lpDDSCaps != NULL) && (((lpddscaps)lpDDSCaps)->dwCaps & DDSCAPS_TEXTURE))
+    {
+        used = (texture_memory_used < total) ? (uint32_t)texture_memory_used : total;
+    }
+    if (lpdwTotal != NULL) *lpdwTotal = total;
+    if (lpdwFree != NULL) *lpdwFree = total - used;
     return DD_OK;
 }
 
