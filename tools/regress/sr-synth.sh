@@ -45,6 +45,8 @@
 #
 # Inputs (an input whose tools are missing is skipped, with a message):
 #   pe_asm   nasm + i686-w64-mingw32-gcc: sr-synth/pe_asm.asm
+#   pe_watcom  the same tools: sr-synth/pe_watcom.asm (Watcom's PC-get call, cmp
+#            of an import's slot); sr-synth/check_watcom.py checks the output
 #   pe_c     i686-w64-mingw32-gcc: sr-synth/pe_c.c
 #   pe_forms python3 + nasm + i686-w64-mingw32-gcc: the source written by
 #            sr-synth/pe_forms.py, every operand form of the integer and x87
@@ -59,7 +61,8 @@
 # Output: one line per commit and input:
 #   COMMIT <TAB> INPUT <TAB> HASH <TAB> LLVM
 # HASH is over the generated .llasm/.llinc files ("SR failed (rc N)" if SR
-# fails); LLVM is "ok", or the first step that failed (llasm.py, opt, llc).
+# fails); LLVM is "ok", or the first step that failed (llasm.py, opt, llc, or the
+# input's own check).
 # The outputs, SR's messages and the pipeline's logs are in
 # WORKDIR/out-COMMIT/INPUT/. With two or more commits, each input's output is
 # compared with the first commit's: "same" or "CHANGED", with the diff in
@@ -111,8 +114,11 @@ if have nasm && have $MINGW; then
     nasm -f win32 -o "$IN/pe_asm.obj" "$SRC/pe_asm.asm"
     $MINGW -nostdlib -e _start -Wl,--dynamicbase -o "$IN/pe_asm.exe" "$IN/pe_asm.obj" -lkernel32
     add_input pe_asm win32
+    nasm -f win32 -o "$IN/pe_watcom.obj" "$SRC/pe_watcom.asm"
+    $MINGW -nostdlib -e _start -Wl,--dynamicbase -o "$IN/pe_watcom.exe" "$IN/pe_watcom.obj" -lkernel32
+    add_input pe_watcom win32
 else
-    echo "pe_asm: skipped (needs nasm and $MINGW)" >&2
+    echo "pe_asm, pe_watcom: skipped (needs nasm and $MINGW)" >&2
 fi
 if have python3 && have nasm && have $MINGW; then
     python3 "$SRC/pe_forms.py" > "$IN/pe_forms.asm"
@@ -214,6 +220,9 @@ for commit in "$@"; do
         else
             hash=$(cd "$d" && cat $(ls *.llasm *.llinc 2>/dev/null | sort) | sha256sum | cut -c1-16)
             llvm=$(llvm_check "$d" "$name" "$kind" "$tree")
+            if [ "$llvm" = ok ] && [ -f "$SRC/check_${name#pe_}.py" ]; then
+                python3 "$SRC/check_${name#pe_}.py" "$d" || llvm="check failed"
+            fi
             [ "$llvm" = ok ] || fail=1
         fi
         printf '%s\t%s\t%s\t%s\n' "$commit" "$name" "$hash" "$llvm"
