@@ -234,6 +234,15 @@ sys.stdout.write(pvd[40:72].decode('ascii', 'replace').rstrip(' '))
 PY
 }
 
+# Unmounts a fuse mount, lazily when it stays busy; 0 when nothing is mounted there.
+_orig_unmount() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    findmnt -M "$1" >/dev/null || return 0
+    fusermount3 -u "$1" 2>/dev/null || sleep 0.5
+  done
+  ! findmnt -M "$1" >/dev/null || fusermount3 -uz "$1"
+}
+
 run_orig_wine() {
   _orig_init DIR; _orig_parse "$@"
   _orig_need wine
@@ -293,18 +302,20 @@ run_orig_wine() {
   wineserver -k 2>/dev/null || true
 
   # the game's files under an overlay: the original never writes into them
-  base="$WRITE_ROOT/orig-wine"; mounted=0
-  # the disc of an earlier run: a mount left behind, or a read-only copy
-  ! mountpoint -q "$base/disc" 2>/dev/null || fusermount3 -u "$base/disc"
+  base="$WRITE_ROOT/orig-wine"
+  # the mounts of an earlier run that was killed: rm would go through them
+  if ! _orig_unmount "$base/merged" || ! _orig_unmount "$base/disc"; then
+    echo "$base/merged or $base/disc is still mounted: unmount it by hand" >&2
+    exit 1
+  fi
+  # the disc of an earlier run may be a read-only copy
   [ ! -d "$base/disc" ] || chmod -R u+w "$base/disc"
   rm -rf "$base/disc"
   [ "$KEEP" -eq 1 ] || rm -rf "$base"
   mkdir -p "$base/upper" "$base/work" "$base/merged"
   merged="$base/merged"
-  if command -v fuse-overlayfs >/dev/null &&
-     fuse-overlayfs -o "lowerdir=$(realpath "$DATA_DIR"),upperdir=$base/upper,workdir=$base/work" "$merged" 2>/dev/null; then
-    mounted=1
-  else
+  if ! command -v fuse-overlayfs >/dev/null ||
+     ! fuse-overlayfs -o "lowerdir=$(realpath "$DATA_DIR"),upperdir=$base/upper,workdir=$base/work" "$merged" 2>/dev/null; then
     echo "fuse-overlayfs is not available: running on a copy in $merged"
     cp -a --reflink=auto "$DATA_DIR/." "$merged/"
   fi
@@ -312,24 +323,18 @@ run_orig_wine() {
   # and nothing it writes may reach build/disc
   # Its volume label (a game may check it) is the image's: Wine takes a directory's
   # from the file .windows-label in it, here in a layer of its own.
-  disc_mounted=0
   if [ -n "$CD" ]; then
     mkdir -p "$base/disc" "$base/disc-label"
     _orig_volume_label > "$base/disc-label/.windows-label" || rm -f "$base/disc-label/.windows-label"
-    if command -v fuse-overlayfs >/dev/null &&
-       fuse-overlayfs -o "lowerdir=$base/disc-label:$(realpath "$CD")" "$base/disc" 2>/dev/null; then
-      disc_mounted=1
-    else
+    if ! command -v fuse-overlayfs >/dev/null ||
+       ! fuse-overlayfs -o "lowerdir=$base/disc-label:$(realpath "$CD")" "$base/disc" 2>/dev/null; then
       echo "fuse-overlayfs is not available: D: is a read-only copy in $base/disc"
       cp -a --reflink=auto "$(realpath "$CD")/." "$base/disc-label/." "$base/disc/"
       chmod -R a-w "$base/disc"
     fi
   fi
   trap 'set +e; cd /; kill ${GAME_PID:-} ${WATCH_PID:-} ${XVFB_PID:-} 2>/dev/null; wineserver -k 2>/dev/null; wineserver -w 2>/dev/null
-        for _ in 1 2 3 4 5 6 7 8 9 10; do [ "${mounted:-0}" -eq 0 ] && break
-          fusermount3 -u "$merged" && break; sleep 0.5; done
-        for _ in 1 2 3 4 5 6 7 8 9 10; do [ "${disc_mounted:-0}" -eq 0 ] && break
-          fusermount3 -u "$base/disc" && break; sleep 0.5; done
+        _orig_unmount "$merged"; _orig_unmount "$base/disc"
         [ -z "${XFILE:-}" ] || rm -f "$XFILE"' EXIT
 
   # Wine 11 marks the virtual desktop window fullscreen before the game sets its
