@@ -159,6 +159,11 @@ object, for `nm` and `gdb`, as a local symbol (the modules of `dll_modules=` hav
 same names). The setting is part of the llasm action: turning it on or off rebuilds the bitcode
 and the objects.
 
+To find a jump to a routine SR left as data, build with `LLASM_TRACE_INDIRECT=1`: before every
+indirect jump or call the program checks that the target is in its own code, and writes
+`LLASM-INDIRECT` with the target and the calling procedure to stderr when it is not
+(`runtime/core/Game_trace.c`). It is slow and rebuilds the bitcode too.
+
 ## The make targets
 
 The game's `Makefile` is `include SR-SDK/scons/game.mk`: the targets are scons's

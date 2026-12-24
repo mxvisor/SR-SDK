@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 LLASM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, LLASM_DIR)
@@ -139,6 +140,34 @@ endp
             ir = self.llasm(flags + ["-volatile-guest-memory"], program)
             self.assertRegex(ir, r"%\d+ = load volatile i32, ")
             self.assertRegex(ir, r"store volatile i32 %\d+, ")
+
+    PROC_OFFSET = """proc p_code public
+    mov eax, ecx
+endp
+proc loc_401000 public
+    %s
+endp
+"""
+
+    def test_address_inside_procedure(self):
+        for flags in self.FLAGS:
+            plain = self.llasm(flags, self.PROC_OFFSET % "mov edx, p_code")
+            self.assertEqual(self.llasm(flags, self.PROC_OFFSET % "mov edx, p_code[0]").replace("p_code[0]", "p_code"), plain)
+            ir = self.llasm(flags, self.PROC_OFFSET % "mov edx, p_code[2]")
+            self.assertRegex(ir, r"getelementptr i8, i8\* bitcast \(void\(%_cpu\*\)\* @p_code to i8\*\), i64 2\n")
+
+    def test_no_jump_inside_procedure(self):
+        for jump in ("tcall p_code[2]", "ctcallz eax, p_code[2]", "ctcallnz eax, p_code[2]"):
+            with self.assertRaisesRegex(AssertionError, "Jump into a procedure"):
+                self.llasm([], self.PROC_OFFSET % jump)
+
+    def test_trace_indirect(self):
+        program = self.PROC_OFFSET % "tcall eax"
+        self.assertNotIn("llasm_trace_indirect", self.llasm([], program))
+        with unittest.mock.patch.dict(os.environ, LLASM_TRACE_INDIRECT="1"):
+            ir = self.llasm([], program)
+        self.assertIn("declare ccc void @llasm_trace_indirect(i32, i32) nounwind\n", ir)
+        self.assertRegex(ir, r"call ccc void @llasm_trace_indirect\(i32 %\d+, i32 4198400\) nounwind\n")
 
 
 if __name__ == "__main__":

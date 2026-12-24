@@ -246,6 +246,10 @@ def get_parameter_read_value(param, as_pointer=False, nullable_pointer=False):
                 return get_addr_to_int32(_dseg_gep(addrlabel, _s32(addrlabel.offset + param.ivalue)))
     elif t == "procaddr":
         proctype = ("i8*" if G.no_tail_calls else "void")
+        if param.ivalue != 0:
+            addr = get_new_temporary_register()
+            add_output_line(addr + " = getelementptr i8, i8* bitcast (" + proctype + "(%_cpu*)* " + _llref(param.value) + " to i8*), i64 " + str(param.ivalue))
+            return addr if as_pointer else get_addr_to_int32(addr)
         if as_pointer:
             return "bitcast (" + proctype + "(%_cpu*)* " + _llref(param.value) + " to i8*)"
         else:

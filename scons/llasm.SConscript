@@ -76,7 +76,10 @@ SourceFileScanner.add_scanner('.llasm', llasmscan)
 # rebuilds the bitcode when the setting is turned on or off; the value is
 # normalized to 1/absent, so only the setting itself matters.
 llasm_symbols = "LLASM_SYMBOLS=1 " if os.environ.get('LLASM_SYMBOLS') else ""
-bld_ir = Builder(action = llasm_symbols + "bash -o pipefail -c '" + llasm_tool + " $SOURCE -O $LLASMFLAGS | opt -O3 -o $TARGET || { rc=$?; rm -f $TARGET; exit $$rc; }'",
+# LLASM_TRACE_INDIRECT=1: the program reports an indirect jump that leaves its
+# code (runtime/core/Game_trace.c); a part of the action for the same reason.
+llasm_trace = "LLASM_TRACE_INDIRECT=1 " if os.environ.get('LLASM_TRACE_INDIRECT') else ""
+bld_ir = Builder(action = llasm_symbols + llasm_trace + "bash -o pipefail -c '" + llasm_tool + " $SOURCE -O $LLASMFLAGS | opt -O3 -o $TARGET || { rc=$?; rm -f $TARGET; exit $$rc; }'",
                  suffix = '.bc',
                  src_suffix = '.llasm'
                 )

@@ -27,7 +27,7 @@ import sys
 
 from .emit import add_output_line, get_addr_to_int32, get_int32_to_ptr, get_load_type, get_new_temporary_register
 from .expr import _s32
-from .proc import process_proc_body
+from .proc import TRACE_INDIRECT, process_proc_body
 from .state import G
 from .tables import EMPTY, NUM_REGS64, _llref
 
@@ -150,6 +150,9 @@ def _write_declarations():
             continue
 
         add_output_line("declare hidden fastcc " + ("i8*" if G.no_tail_calls else "void") + " " + _llref(proc_name) + "(%_cpu*) nounwind")
+
+    if TRACE_INDIRECT:
+        add_output_line("declare ccc void @llasm_trace_indirect(i32, i32) nounwind")
     return None
 
 

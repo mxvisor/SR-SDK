@@ -23,15 +23,20 @@
 """Translation of a procedure body."""
 
 import os
+import re
 
 from .emit import add_output_line, get_addr_to_int32, get_int32_to_ptr, get_load_type, get_new_label, get_new_temporary_register, get_parameter_read_addr, get_parameter_read_value, get_volatile_prefix, store_temporary_register_to_reg, writeback_register, writeback_registers
 from .expr import _s32, _to_long, calculate_expr_value, replace_defines_in_expr
 from .source import get_current_params, get_current_params2, write_error2
-from .state import G, Param, ProcInstr
+from .state import G, Param, ProcInstr, stderr_write
 from .strutil import strip
 from .tables import EMPTY, NUM_FLOAT_REGS, NUM_REGS, NUM_REGS64, WRITE, _llref, registers64_base_list, registers_base_list
 
 LEGACY_TEMPS = os.environ.get("LLASM_LEGACY_TEMPS") == "1"
+
+# LLASM_TRACE_INDIRECT=1: the runtime's llasm_trace_indirect gets the target of
+# every indirect tcall and the address of its procedure (runtime/core/Game_trace.c)
+TRACE_INDIRECT = bool(os.environ.get("LLASM_TRACE_INDIRECT"))
 from .x87 import _BINARY_FLOAT, _COMPARE_FLOAT, _FLOAT_UNARY, binary_float_instr, compare_float_instr, get_float_reg_value, increase_float_stack_top, store_temporary_register_to_float_reg, writeback_float_register, writeback_float_registers
 
 
@@ -466,6 +471,9 @@ def _emit_tcall(c):
                 add_output_line("musttail call fastcc void " + _llref(c.paramvals[0].value) + "(%_cpu* %cpu) nounwind")
             else:
                 dst = get_parameter_read_value(c.paramvals[0])
+                if TRACE_INDIRECT:
+                    caller = re.fullmatch(r"loc_([0-9A-Fa-f]+)", G.current_proc)
+                    add_output_line("call ccc void @llasm_trace_indirect(i32 " + dst + ", i32 " + str(_s32(int(caller.group(1), 16)) if caller else 0) + ") nounwind")
                 addr = get_int32_to_ptr(dst, "void(%_cpu*)")
 
                 add_output_line("musttail call fastcc void " + addr + "(%_cpu* %cpu) nounwind")
@@ -1126,6 +1134,21 @@ def _analyze(c):
                             ok, displacement = calculate_expr_value(displacement)
                             if ok:
                                 c.paramvals[i] = Param("externaddr", param_base, _s32(_to_long(displacement)))
+                                continue
+
+                    # an address inside a procedure: self-modifying code that SR translated as code
+                    if param_base in G.proc_list:
+                        ok, displacement = replace_defines_in_expr(displacement)
+                        if ok:
+                            ok, displacement = calculate_expr_value(displacement)
+                            if ok:
+                                displacement = _s32(_to_long(displacement))
+                                if displacement != 0:
+                                    if c.current_line.word in ("tcall", "ctcallz", "ctcallnz"):
+                                        write_error2("Jump into a procedure: " + c.current_line.orig)
+                                        return False
+                                    stderr_write("Warning: " + G.current_proc + ": an address inside a procedure is not the original's code: " + c.current_line.orig)
+                                c.paramvals[i] = Param("procaddr", param_base, displacement)
                                 continue
 
             if params[i] in G.define_list:
