@@ -191,7 +191,7 @@ static const char draw_vs[] =
     "}\n";
 
 /* u_mode: 0 no texture, 1 the texel, 2 DECALALPHA, 3 MODULATEALPHA, 4 MODULATE
- * (keeps the texel's alpha, so the colour key still tests as 0); u_afunc: the
+ * (keeps the texel's alpha); u_alphatest: the colour key; u_afunc: the
  * D3DCMPFUNC of the alpha test against u_aref (0..255), 0 none; u_fog: the
  * colour goes to u_fogcolor as v_fog goes to 0; u_clampuv: the texture
  * coordinates are kept in the box of the triangle's (a multisampled pixel on
@@ -220,12 +220,12 @@ static const char draw_fs[] =
     "        vec2 uv = v_stq.xy / v_stq.z;\n"
     "        if (u_clampuv != 0) uv = clamp(uv, v_box.xy, v_box.zw);\n"
     "        vec4 t = texture2D(u_tex, uv);\n"
+    "        if (u_alphatest != 0 && t.a <= 0.5) discard;\n"
     "        if (u_mode == 1) c = t;\n"
     "        else if (u_mode == 2) c = vec4(mix(v_col.rgb, t.rgb, t.a), t.a);\n"
     "        else if (u_mode == 3) c = t * v_col;\n"
     "        else c = vec4(t.rgb * v_col.rgb, t.a);\n"
     "    }\n"
-    "    if (u_alphatest != 0 && c.a <= 0.5) discard;\n"
     "    if (u_afunc != 0) {\n"
     "        float a = floor(c.a * 255.0 + 0.5);\n"
     "        if ((u_afunc == 1) || (u_afunc == 2 && a >= u_aref) || (u_afunc == 3 && a != u_aref) ||\n"
@@ -970,7 +970,7 @@ void Winapi_D3dGLTextureFree(const struct IDirectDrawSurface_c *s)
 
 /* ---- the primitives ---- */
 
-static void gl_apply_draw_state(int textured)
+static void gl_apply_draw_state(int textured, int keyed)
 {
     /* the depth test only with a Z-buffer, as in the software rasteriser */
     if (scene_has_z && (gl_state[RS_ZENABLE] != 0))
@@ -1028,7 +1028,7 @@ static void gl_apply_draw_state(int textured)
             default: mode = 4; break;
         }
         glUniform1i(u_mode, mode);
-        glUniform1i(u_alphatest, gl_state[RS_COLORKEYENABLE] != 0);
+        glUniform1i(u_alphatest, keyed);
     }
     else
     {
@@ -1144,7 +1144,7 @@ void Winapi_D3dGLDraw(uint32_t type, const d3dgl_vert *verts, uint32_t nverts,
         glScissor(clip_x, scene_h - (clip_y + clip_h), clip_w, clip_h);
     }
 
-    gl_apply_draw_state(textured);
+    gl_apply_draw_state(textured, textured && (gl_state[RS_COLORKEYENABLE] != 0) && texture->has_colorkey);
     if (textured)
     {
         uint32_t addr = gl_state[RS_TEXTUREADDRESS];
