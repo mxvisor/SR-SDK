@@ -52,6 +52,7 @@
 
 SCONS ?= scons
 JOBS ?= $(shell nproc)
+.DEFAULT_GOAL := all
 # the Android SDK of the workspace (<workspace>/ANDROID_SDK) unless ANDROID_HOME says otherwise
 export ANDROID_HOME ?= $(abspath $(CURDIR)/../../ANDROID_SDK)
 SDK := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
@@ -82,12 +83,16 @@ SRDK_DOCKER_TARGETS := all host input recomp gen obj linux windows disc distrib-
                        clean distclean
 SRDK_DOCKER_GOALS := $(if $(MAKECMDGOALS),$(filter $(SRDK_DOCKER_TARGETS),$(MAKECMDGOALS)),all)
 SRDK_HAVE_SCONS := $(shell command -v $(firstword $(SCONS)) >/dev/null 2>&1 && echo yes)
+SRDK_HAVE_DOCKER := $(shell command -v docker >/dev/null 2>&1 && echo yes)
+SRDK_HAVE_NATIVE_BUILD := $(and $(SRDK_HAVE_SCONS),$(shell command -v $(CC) >/dev/null 2>&1 && echo yes),\
+                               $(shell command -v opt >/dev/null 2>&1 && echo yes),\
+                               $(shell command -v llc >/dev/null 2>&1 && echo yes))
 SRDK_ANDROID_NDK := $(if $(ANDROID_NDK_HOME),$(ANDROID_NDK_HOME),$(firstword $(wildcard $(ANDROID_HOME)/ndk/*)))
 SRDK_ANDROID_JAVA := $(if $(JAVA_HOME),$(JAVA_HOME),$(ANDROID_HOME)/jdk)
 SRDK_HAVE_ANDROID := $(and $(SRDK_ANDROID_NDK),$(wildcard $(SRDK_ANDROID_JAVA)/bin/java))
-SRDK_HOST_READY := $(SRDK_HAVE_SCONS)
+SRDK_HOST_READY := $(SRDK_HAVE_NATIVE_BUILD)
 
-ifneq ($(filter windows distrib release,$(SRDK_DOCKER_GOALS)),)
+ifneq ($(filter all windows distrib release,$(SRDK_DOCKER_GOALS)),)
 SRDK_HOST_READY := $(and $(SRDK_HOST_READY),$(HAVE_MINGW))
 endif
 ifneq ($(filter apk,$(SRDK_DOCKER_GOALS)),)
@@ -102,8 +107,10 @@ SRDK_USE_DOCKER :=
 ifeq ($(SRDK_DOCKER),1)
 SRDK_USE_DOCKER := $(SRDK_DOCKER_GOALS)
 else ifeq ($(SRDK_DOCKER),auto)
+ifneq ($(SRDK_HAVE_DOCKER),)
 ifeq ($(SRDK_HOST_READY),)
 SRDK_USE_DOCKER := $(SRDK_DOCKER_GOALS)
+endif
 endif
 endif
 ifneq ($(SRDK_IN_CONTAINER),)
