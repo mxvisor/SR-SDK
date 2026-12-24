@@ -24,6 +24,7 @@
 """What the disc-image formats have in common: sector layouts, cue sheets and
 the ISO9660 directory tree of a data track."""
 import os
+import shutil
 import struct
 import sys
 
@@ -60,7 +61,7 @@ def write_cue(path, tracks):
         if track.get('index0') is not None:
             lines.append('    INDEX 00 %s' % msf(track['index0']))
         lines.append('    INDEX 01 %s' % msf(track['index1']))
-    with open(path, 'w', newline='\r\n') as stream:
+    with open(path, 'w', newline='\r\n', encoding='utf-8') as stream:
         stream.write('\n'.join(lines) + '\n')
 
 
@@ -104,12 +105,25 @@ def parse_cue(path):
 
 def link_next_to(path, out_dir):
     """The image's name in out_dir: the file itself when it is there already,
-    else a symbolic link, so that the cue sheet finds it by its base name."""
+    else a symbolic link, so that the cue sheet finds it by its base name.
+    Windows gives the right to make one to an administrator only: then a hard
+    link, or a copy when the image is on another drive."""
     if os.path.realpath(os.path.dirname(os.path.abspath(path))) == os.path.realpath(out_dir):
         return os.path.basename(path)
     link = os.path.join(out_dir, os.path.basename(path))
+    if os.path.isfile(link) and not os.path.samefile(link, path):
+        # a copy, or a link to an image since replaced
+        old, new = os.stat(link), os.stat(path)
+        if os.path.islink(link) or (old.st_size, old.st_mtime_ns) != (new.st_size, new.st_mtime_ns):
+            os.remove(link)
     if not os.path.lexists(link):
-        os.symlink(os.path.abspath(path), link)
+        try:
+            os.symlink(os.path.abspath(path), link)
+        except OSError:
+            try:
+                os.link(path, link)
+            except OSError:
+                shutil.copy2(path, link)
     return os.path.basename(path)
 
 

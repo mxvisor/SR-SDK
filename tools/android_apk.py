@@ -76,7 +76,7 @@ def fail(message) -> NoReturn:
 def read_cfg(path):
     # as scons/game.py reads it
     cfg = {}
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if line:
@@ -86,7 +86,7 @@ def read_cfg(path):
 
 
 def sdl_version():
-    with open(os.path.join(SDK_ROOT, 'tools', 'android_sdl.sh'), 'rt') as stream:
+    with open(os.path.join(SDK_ROOT, 'tools', 'android_sdl.sh'), 'rt', encoding='utf-8') as stream:
         match = re.search(r'^SDL_VERSION=(\S+)$', stream.read(), re.M)
     if not match:
         fail('android_sdl.sh has no SDL_VERSION')
@@ -209,7 +209,7 @@ def main():
         shutil.copy2(source, java_dir)
 
     manifest = os.path.join(project, 'app', 'src', 'main', 'AndroidManifest.xml')
-    with open(manifest, 'rt') as stream:
+    with open(manifest, 'rt', encoding='utf-8') as stream:
         text = stream.read()
     text, count = re.subn(r'android:name="SDLActivity"', 'android:name=".GameActivity"', text)
     if count != 1:
@@ -244,19 +244,19 @@ def main():
     text = re.sub(r'\s*<!-- Let Android know that we can handle some USB devices[^>]*-->'
                   r'\s*<intent-filter>\s*<action android:name="android\.hardware\.usb\.'
                   r'action\.USB_DEVICE_ATTACHED" />\s*</intent-filter>', '', text)
-    with open(manifest, 'wt') as stream:
+    with open(manifest, 'wt', encoding='utf-8') as stream:
         stream.write(text)
 
     # SDL 2.30's wrapper is gradle 8.1.1, which does not run on Java 21
     wrapper = os.path.join(project, 'gradle', 'wrapper', 'gradle-wrapper.properties')
-    with open(wrapper, 'rt') as stream:
+    with open(wrapper, 'rt', encoding='utf-8') as stream:
         text = stream.read()
     text = re.sub(r'gradle-[0-9.]+-bin\.zip', 'gradle-8.5-bin.zip', text)
-    with open(wrapper, 'wt') as stream:
+    with open(wrapper, 'wt', encoding='utf-8') as stream:
         stream.write(text)
 
     res = os.path.join(project, 'app', 'src', 'main', 'res')
-    with open(os.path.join(res, 'values', 'strings.xml'), 'wt') as stream:
+    with open(os.path.join(res, 'values', 'strings.xml'), 'wt', encoding='utf-8') as stream:
         stream.write('<resources>\n    <string name="app_name">%s</string>\n</resources>\n'
                      % escape(app_name))
     if cfg.get('icon'):

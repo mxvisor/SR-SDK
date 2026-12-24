@@ -41,7 +41,7 @@ MAX_RUNS = 4        # a handler can lead to code that installs another one
 def labels(path):
     if not os.path.exists(path):
         return []
-    with open(path) as f:
+    with open(path, encoding='utf-8') as f:
         return [line.strip() for line in f if line.strip().startswith('loc_')]
 
 
@@ -51,19 +51,19 @@ def main():
     merged = 'fixup_interpret_as_code.sci'
     base = []
     if game_sci and os.path.exists(game_sci):
-        with open(game_sci) as f:
+        with open(game_sci, encoding='utf-8') as f:
             base = f.read().splitlines()
     known = {line.split(';')[0].strip() for line in base}
     found = []
 
     # a first run of a game without any handler of this kind is the only one
     for run in range(MAX_RUNS):
-        with open(merged, 'w') as f:
+        with open(merged, 'w', encoding='utf-8') as f:
             f.write('\n'.join(base) + ('\n' if base else ''))
             if found:
                 f.write('; found by SR (--list_handlers): handed to INT 21h AH=25h\n')
                 f.write('\n'.join(found) + '\n')
-        with open('sr.out', 'w') as out, open('sr.err', 'w') as err:
+        with open('sr.out', 'w', encoding='utf-8') as out, open('sr.err', 'w', encoding='utf-8') as err:
             rc = subprocess.call([sr_exe, '--list_handlers=handlers.txt', input_exe, output], stdout=out, stderr=err)
         if rc != 0:
             return rc
@@ -73,7 +73,7 @@ def main():
         found += new
     # SR's warnings about the list (an address of it that the code reads as
     # memory: a table, not code) are shown, the rest of its output is in sr.err
-    with open('sr.err', errors='replace') as err:
+    with open('sr.err', errors='replace', encoding='utf-8') as err:
         for line in err:
             if line.startswith('Warning: ') and 'fixup_interpret_as_code.sci' in line:
                 sys.stderr.write('SR: ' + line)

@@ -287,7 +287,7 @@ def write_header(image, path):
     for i in range(0, len(data), 24):
         lines.append('    ' + ','.join('%d' % b for b in data[i:i + 24]) + ',')
     lines.append('};')
-    with open(path, 'wt') as stream:
+    with open(path, 'wt', encoding='utf-8') as stream:
         stream.write('\n'.join(lines) + '\n')
 
 

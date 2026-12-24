@@ -88,7 +88,7 @@ def distrib_soundfont():
     """soundfont= of game/distrib.cfg (the presets of the port's General MIDI bank), or ''."""
     if not os.path.isfile(DISTRIB_CFG):
         return ''
-    with open(DISTRIB_CFG, 'rt') as stream:
+    with open(DISTRIB_CFG, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if '=' in line and line.split('=', 1)[0].strip() == 'soundfont':
@@ -175,10 +175,10 @@ if os.path.isfile(DISTRIB_CFG):
         shutil.rmtree(DISTRIB_DIR, ignore_errors=True)
         subprocess.run([sys.executable, os.path.join(SDK_ROOT, 'tools', 'distrib_cd.py'), DISTRIB_DIR,
                         '--cfg', DISTRIB_CFG, '--build', DISC_BUILD], cwd=ROOT, check=True)
-        with open(str(target[0]), 'wt') as stamp:
+        with open(str(target[0]), 'wt', encoding='utf-8') as stamp:
             stamp.write('made from %s %s\n' % (os.path.relpath(DISTRIB_CFG, ROOT), inputs_hash()))
 
-    OLD_STAMP = open(DISTRIB_STAMP).read() if os.path.isfile(DISTRIB_STAMP) else ''
+    OLD_STAMP = open(DISTRIB_STAMP, encoding='utf-8').read() if os.path.isfile(DISTRIB_STAMP) else ''
     # the stamp stands for the directory: when it is gone, so is the stamp
     if not os.path.isdir(DISTRIB_DIR) and os.path.exists(DISTRIB_STAMP):
         os.remove(DISTRIB_STAMP)
@@ -187,7 +187,7 @@ if os.path.isfile(DISTRIB_CFG):
     _choice = os.path.join(DISC_BUILD, 'disc-image')
     env.Alias('distrib-data', env.Command(DISTRIB_STAMP, [DISTRIB_CFG, os.path.join(SDK_ROOT, 'tools', 'distrib_cd.py'),
                                                           SF2_SUBSET,
-                                                          env.Value(open(_choice).read() if os.path.isfile(_choice) else '')],
+                                                          env.Value(open(_choice, encoding='utf-8').read() if os.path.isfile(_choice) else '')],
                                            make_distrib))
 
 # ------------------------------------------------------------------ distrib --

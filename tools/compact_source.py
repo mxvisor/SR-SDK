@@ -126,8 +126,7 @@ def compact_segment_llasm(cfile):
             pass
         return False
     try:
-        os.remove(cfile)
-        os.rename(ctmp, cfile)
+        os.replace(ctmp, cfile)
     except Exception:
         return False
     return True
@@ -168,7 +167,7 @@ def main(argv):
     dialect, module, compact_list = parse_args(argv)
     if module:
         try:
-            os.rename(os.path.join('.', module + '.asm'), os.path.join('.', module + '.llasm'))
+            os.replace(os.path.join('.', module + '.asm'), os.path.join('.', module + '.llasm'))
         except Exception:
             pass
     segments = []

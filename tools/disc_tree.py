@@ -86,7 +86,7 @@ STAMP = '.disc_tree'
 def read_patches(path):
     """The patch= lines of a cfg: [(archive, directory inside it)]."""
     patches = []
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if line.lower().startswith('patch='):
@@ -100,7 +100,7 @@ def read_patches(path):
 def read_unpacks(path):
     """The unpack= lines of a cfg: [(archive on the disc, directory)]."""
     unpacks = []
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if line.lower().startswith('unpack='):
@@ -114,7 +114,7 @@ def read_unpacks(path):
 def read_floppies(path):
     """The floppy= images of a cfg: a FAT12 set the game's installer reads."""
     images = []
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if line.lower().startswith('floppy='):
@@ -150,7 +150,7 @@ def read_expands(path):
     """The expand= words of a cfg: SZDD files to unpack, each as NAME,
     NAME=out (the name to unpack it to) or a * pattern of names."""
     words = []
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if line.lower().startswith('expand='):
@@ -286,7 +286,7 @@ def main():
         stamp = stamp_of(floppies + floppy_tool + [a + '|' + i for a, i in patches]
                          + ['unpack|' + a + '|' + d for a, d in unpacks] + ['expand|' + w for w in expands])
         stamp_file = os.path.join(args.out, STAMP)
-        if os.path.isfile(stamp_file) and open(stamp_file).read().strip() == stamp:
+        if os.path.isfile(stamp_file) and open(stamp_file, encoding='utf-8').read().strip() == stamp:
             print('disc: %s is up to date' % args.out)
             return
         if os.path.exists(args.out):
@@ -307,7 +307,7 @@ def main():
         stamp = stamp_of([image_file, cfg.get('audio_dir', 'AUDIO'), 'names|joliet'] + [a + '|' + i for a, i in patches]
                          + [a for a, _ in patches] + ['unpack|' + a + '|' + d for a, d in unpacks] + ['expand|' + w for w in expands])
         stamp_file = os.path.join(args.out, STAMP)
-        if os.path.isfile(stamp_file) and open(stamp_file).read().strip() == stamp:
+        if os.path.isfile(stamp_file) and open(stamp_file, encoding='utf-8').read().strip() == stamp:
             print('disc: %s is up to date' % args.out)
             return
 
@@ -337,7 +337,7 @@ def main():
         print('patch: %s' % os.path.basename(archive))
     unpack_tree(args.out, unpacks)
     expand_tree(args.out, expands)
-    with open(stamp_file, 'w') as handle:
+    with open(stamp_file, 'w', encoding='utf-8') as handle:
         handle.write(stamp + '\n')
 
 

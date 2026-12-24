@@ -133,14 +133,14 @@ def disc_image_choice():
 def read_cfg(path):
     # as scons/game.py reads it; image= is the one scons/game.py was told to use
     cfg = {}
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if line:
                 key, value = line.split('=', 1)
                 cfg[key.strip()] = value.strip()
     if 'image' in cfg and os.path.isfile(disc_image_choice()):
-        with open(disc_image_choice(), 'rt') as stream:
+        with open(disc_image_choice(), 'rt', encoding='utf-8') as stream:
             chosen = stream.read().strip()
         if chosen:
             cfg['image'] = chosen
@@ -150,7 +150,7 @@ def read_cfg(path):
 def read_floppies(path):
     """The floppy= images of a cfg: a FAT12 set the game's installer reads."""
     images = []
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if line.lower().startswith('floppy='):
@@ -186,7 +186,7 @@ def read_place_rules(path):
     written to OUT_DIR/<dest> instead of their disc location. One rule per
     line, several lines allowed."""
     rules = []
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if not line or not line.lower().startswith('place='):
@@ -410,7 +410,7 @@ def main():
                       '    REM DISC %s' % msf(file_base[track['path']] + track['index1'])]
         print('track %2d: %6.1f s -> %s/%s' % (track['number'], (end - start) / RAW / 75, audio_dir, name))
     cue_lines.append('REM LEADOUT %s' % msf(total))
-    with open(os.path.join(music, audio_cue), 'w') as cue:
+    with open(os.path.join(music, audio_cue), 'w', encoding='utf-8') as cue:
         cue.write('\n'.join(cue_lines) + '\n')
     print('%s/%s: %d tracks' % (audio_dir, audio_cue, len(audio)))
 

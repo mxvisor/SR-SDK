@@ -56,7 +56,7 @@ import glibc_max     # noqa: E402
 
 def read_cfg(path):
     cfg = {}
-    with open(path, 'rt') as stream:
+    with open(path, 'rt', encoding='utf-8') as stream:
         for line in stream:
             line = line.split('#', 1)[0].strip()
             if not line:
@@ -150,9 +150,9 @@ if ARGUMENTS.get('image'):
             raise Exception('image=%s: no such disc image' % _image)
         _image = os.path.relpath(os.path.abspath(_path), ROOT)
         os.makedirs(os.path.dirname(DISC_IMAGE_CHOICE), exist_ok=True)
-        _old = open(DISC_IMAGE_CHOICE).read().strip() if os.path.isfile(DISC_IMAGE_CHOICE) else None
+        _old = open(DISC_IMAGE_CHOICE, encoding='utf-8').read().strip() if os.path.isfile(DISC_IMAGE_CHOICE) else None
         if _old != _image:
-            with open(DISC_IMAGE_CHOICE, 'wt') as stream:
+            with open(DISC_IMAGE_CHOICE, 'wt', encoding='utf-8') as stream:
                 stream.write(_image + '\n')
 
 
@@ -528,7 +528,7 @@ if D3D_GL:
 # Game_log.c), so the port never takes a name of the game's.
 env.Append(CPPDEFINES=[('GAME_PROGRAM_NAME', '\\"%s\\"' % PROGRAM)])
 
-for utility in ['opt', 'llc']:
+for utility in ['opt', 'llc', 'bash']:
     utility_path = shutil.which(utility)
     if utility_path is not None:
         utility_directory = os.path.dirname(utility_path)
@@ -538,7 +538,7 @@ for utility in ['opt', 'llc']:
 # Fail before the first compile with the full list of what is missing, not
 # deep in the obj stage when the shell reports "opt: not found".  Checked
 # against the PATH of the actions (SCons gives them its own), which the loop
-# above has already extended with the directory of opt and llc.
+# above has already extended with the directory of opt, llc and bash.
 def tool_exists(tool):
     tool = env.subst(tool).split()[0]
     if os.path.isabs(tool):
@@ -553,6 +553,8 @@ if want('obj'):
     for utility in ('opt', 'llc'):
         if not tool_exists(utility):
             missing.append('%s (LLVM: llasm.py | opt | llc)' % utility)
+    if not tool_exists('bash'):
+        missing.append('bash (it runs llasm.py | opt)')
 if want('bin') and not tool_exists(env['LINK']):
     missing.append('%s (linker of device %s)' % (env.subst(env['LINK']), device))
 if missing:
@@ -687,11 +689,11 @@ def module_pipeline(MODULE, EXT, input_key):
     _compact = os.path.join(RECOMP_SRC, 'compact')
     _outputs = os.path.join(RECOMP_SRC, 'outputs')
     if os.path.exists(_compact):
-        with open(_compact, 'rt') as stream:
+        with open(_compact, 'rt', encoding='utf-8') as stream:
             SR_EXTRAS = [line.strip() for line in stream
                          if line.strip() and not line.lstrip().startswith('#')]
     elif os.path.exists(_outputs):
-        with open(_outputs, 'rt') as stream:
+        with open(_outputs, 'rt', encoding='utf-8') as stream:
             SR_EXTRAS = [line.strip() for line in stream
                          if line.strip() and not line.lstrip().startswith('#')]
 
@@ -706,7 +708,7 @@ def module_pipeline(MODULE, EXT, input_key):
         # rather than in build.sh so that it cannot be skipped: nothing downstream
         # ever reads an EXE that is not a recorded one.
         expected = set()
-        with open(os.path.join(RECOMP_SRC, 'sha256'), 'rt') as stream:
+        with open(os.path.join(RECOMP_SRC, 'sha256'), 'rt', encoding='utf-8') as stream:
             for line in stream:
                 words = line.split('#', 1)[0].split()
                 if words:
@@ -755,9 +757,9 @@ def module_pipeline(MODULE, EXT, input_key):
     def make_sr_cfg(target, source, env):
         with open(str(source[0]), 'rb') as exe:
             is_dos4gw = PLATFORM == 'dos' and re.search(rb'(?i)dos/?4g', exe.read()) is not None
-        with open(str(source[1])) as game_cfg:
+        with open(str(source[1]), encoding='utf-8') as game_cfg:
             text = game_cfg.read()
-        with open(str(target[0]), 'w') as out:
+        with open(str(target[0]), 'w', encoding='utf-8') as out:
             out.write((DOS4GW_SR_CFG if is_dos4gw else '') + text)
             if MODULE in EXE_MODULES:
                 out.write('\n# SR-SDK: a program of exe_modules= (scons/game.py)\nglobal_prefix=%s_\n' % MODULE.lower())
@@ -928,8 +930,8 @@ if want('obj'):
     version_header = ('#define GAME_SDK_VERSION "%s"\n#define GAME_VERSION "%s"\n'
                       % (git_version(SDK_ROOT), git_version(ROOT)))
     version_header_path = os.path.join(version_header_dir, 'game_version.h')
-    if not os.path.exists(version_header_path) or open(version_header_path).read() != version_header:
-        with open(version_header_path, 'w') as stream:
+    if not os.path.exists(version_header_path) or open(version_header_path, encoding='utf-8').read() != version_header:
+        with open(version_header_path, 'w', encoding='utf-8') as stream:
             stream.write(version_header)
     env.Append(CPPPATH=[version_header_dir])
     if DLL_MODULES:
@@ -946,8 +948,8 @@ if want('obj'):
         if static:
             dll_header += '#define GAME_DLL_STATIC(X) ' + ' '.join('X(%s)' % m for m in static) + '\n'
         dll_header_path = os.path.join(dll_header_dir, 'dll_modules.h')
-        if not os.path.exists(dll_header_path) or open(dll_header_path).read() != dll_header:
-            with open(dll_header_path, 'w') as stream:
+        if not os.path.exists(dll_header_path) or open(dll_header_path, encoding='utf-8').read() != dll_header:
+            with open(dll_header_path, 'w', encoding='utf-8') as stream:
                 stream.write(dll_header)
         env.Append(CPPDEFINES=['GAME_HAVE_DLL_MODULES'], CPPPATH=[dll_header_dir])
     if EXE_MODULES:
@@ -957,8 +959,8 @@ if want('obj'):
         os.makedirs(exe_header_dir, exist_ok=True)
         exe_header = '#define GAME_EXE_MODULES(X) ' + ' '.join('X(%s, %s, "%s")' % (m, m.lower(), CFG.get('exe_path_' + m, '').replace('\\', '/').strip('/')) for m in EXE_MODULES) + '\n'
         exe_header_path = os.path.join(exe_header_dir, 'exe_modules.h')
-        if not os.path.exists(exe_header_path) or open(exe_header_path).read() != exe_header:
-            with open(exe_header_path, 'w') as stream:
+        if not os.path.exists(exe_header_path) or open(exe_header_path, encoding='utf-8').read() != exe_header:
+            with open(exe_header_path, 'w', encoding='utf-8') as stream:
                 stream.write(exe_header)
         env.Append(CPPDEFINES=['GAME_HAVE_EXE_MODULES'], CPPPATH=[exe_header_dir])
 
@@ -1008,7 +1010,7 @@ if want('obj'):
                     if os.path.basename(source) == 'WinApi-stubs.c':
                         # one object per stub, in a library: only the stubs
                         # that the game does not define itself are linked
-                        with open(source, 'rt') as stream:
+                        with open(source, 'rt', encoding='utf-8') as stream:
                             stubs = re.findall(r'^#ifdef STUB_(\w+)$', stream.read(), re.M)
                         stub_objs = [env.Object(os.path.join(obj_runtime, 'stubs', stub + '.o'),
                                                 os.path.join(obj_runtime, name),
@@ -1034,7 +1036,7 @@ if want('obj'):
         llinc = os.path.join(LLASM_SRC_DIR, 'llasm.llinc')
         if not os.path.exists(llinc):
             llinc = os.path.join(LLASM_SUPPORT, 'llasm.llinc')
-        with open(llinc, 'rt') as stream:
+        with open(llinc, 'rt', encoding='utf-8') as stream:
             active = re.findall(r'^include\s+(llasm_\w+)\.llinc\s*$', stream.read(), re.M)
         for name in sorted(active):
             if (os.path.exists(os.path.join(LLASM_SUPPORT, name + '.c'))
@@ -1085,7 +1087,7 @@ if want('bin'):
                 [File(icon_tool), env.Value('icon=' + CFG['icon'])],
                 ['"%s" -I "%s" --root "%s" --build "%s" "%s" --ico "%s"'
                  % (sys.executable, icon_tool, ROOT, DISC_BUILD, CFG['icon'], os.path.join(icon_dir, 'icon.ico')),
-                 Action(lambda target, source, env: open(os.path.join(icon_dir, 'icon.rc'), 'wt').write(
+                 Action(lambda target, source, env: open(os.path.join(icon_dir, 'icon.rc'), 'wt', encoding='utf-8').write(
                      '1 ICON "icon.ico"\n') and None, 'icon.rc'),
                  'cd "%s" && %s -O coff -i icon.rc -o icon.o' % (icon_dir, windres)])
         program_nodes = env.Program(os.path.join(BUILD, 'bin', device, binary_name(PROGRAM, device)),

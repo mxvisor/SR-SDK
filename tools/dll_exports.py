@@ -153,9 +153,9 @@ def label(address):
 def alias(_module, dll, sci):
     _, entry, _, _ = read_pe(dll)
     line = '%s,DllEntry' % label(entry)
-    have = open(sci).read() if os.path.exists(sci) else ''
+    have = open(sci, encoding='utf-8').read() if os.path.exists(sci) else ''
     if entry and line not in have.split():
-        with open(sci, 'a') as out:
+        with open(sci, 'a', encoding='utf-8') as out:
             if have and not have.endswith('\n'):
                 out.write('\n')
             out.write(line + '\n')
@@ -179,14 +179,14 @@ def table(module, dll, master, exe=None):
     word = re.compile(r'(?<![\w@?$])(%s)(?![\w@?$])' % '|'.join(map(re.escape, sorted(decorated))))
     public = set(decorated.get(internal_name(name), name) for name in public)
     directory = os.path.dirname(os.path.abspath(master))
-    text = open(master).read()
+    text = open(master, encoding='utf-8').read()
     rename = dict(re.findall(r'^define (loc_\w+) (\S+)\s*$', text, re.M))
     rename = dict((key, decorated.get(value, value)) for key, value in rename.items())
     procs = set()
     for name in os.listdir(directory):
         if name.endswith(('.llinc', '.llasm')):
             path = os.path.join(directory, name)
-            source = open(path).read()
+            source = open(path, encoding='utf-8').read()
             plain = source
             if decorated:
                 plain = word.sub(lambda m: decorated[m.group(1)], plain)
@@ -195,7 +195,7 @@ def table(module, dll, master, exe=None):
                            lambda m: 'proc %s%s' % (m.group(1), ' public' if m.group(1) in public else ''),
                            plain, flags=re.M)
             if plain != source:
-                with open(path, 'w') as stream:
+                with open(path, 'w', encoding='utf-8') as stream:
                     stream.write(plain)
     out = ['', '; the table of the module %s for the runtime (scons: tools/dll_exports.py)' % module,
            'datasegment %s_exports constant' % module,
@@ -214,7 +214,7 @@ def table(module, dll, master, exe=None):
         out.append('dlabel %s_name%d' % (module, index))
         out.extend('db %d' % b for b in name.encode('ascii') + b'\0')
     out.append('endd')
-    with open(master, 'a') as stream:
+    with open(master, 'a', encoding='utf-8') as stream:
         stream.write('\n'.join(out) + '\n')
 
 

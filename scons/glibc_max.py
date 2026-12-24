@@ -106,10 +106,10 @@ def prepare(env, response, asm, obj):
                           '\t.symver __glibc_max_%s, %s@GLIBC_%s' % (name, name, old)]
                 wraps.append('%s (GLIBC_%s)' % (name, old))
         lines.append('\t.section .note.GNU-stack,"",%progbits')
-        with open(asm, 'w') as stream:
+        with open(asm, 'w', encoding='utf-8') as stream:
             stream.write('\n'.join(lines) + '\n')
         subprocess.run([env.subst('$CC'), '-c', '-fpie', asm, '-o', obj], check=True)
-        with open(response, 'w') as stream:
+        with open(response, 'w', encoding='utf-8') as stream:
             stream.write(obj + '\n')
             for wrap in wraps:
                 stream.write('-Wl,--wrap=%s\n' % wrap.split()[0])
