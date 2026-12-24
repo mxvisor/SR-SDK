@@ -3169,6 +3169,13 @@ uint32_t CCALL ReadFile_c(void *hFile, void *lpBuffer, uint32_t nNumberOfBytesTo
         return 0;
     }
 
+    /* INVALID_HANDLE_VALUE, the standard handle of a program without a console */
+    if (hFile == INVALID_HANDLE32_VALUE)
+    {
+        Winapi_SetLastError(ERROR_INVALID_HANDLE);
+        return 0;
+    }
+
     if (((handle)hFile)->handle_type == HT_PIPE)
     {
         if (((handle)hFile)->pph.pp == NULL)
@@ -3428,6 +3435,15 @@ uint32_t CCALL WriteFile_c(void *hFile, const void *lpBuffer, uint32_t nNumberOf
     if (lpBuffer == NULL)
     {
         Winapi_SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+
+    /* INVALID_HANDLE_VALUE, the standard handle of a program without a console */
+    if (hFile == INVALID_HANDLE32_VALUE)
+    {
+        /* what a program without a console prints */
+        fwrite(lpBuffer, 1, nNumberOfBytesToWrite, stderr);
+        Winapi_SetLastError(ERROR_INVALID_HANDLE);
         return 0;
     }
 
