@@ -2767,6 +2767,8 @@ int Winapi_D3dSurfaceQuery(struct IDirectDrawSurface_c *surface, const void *rii
         dev->RefCount = 2;              /* the device's own and the one IDirect3DDevice holds */
         dev->v1 = v1;
         v1->dev = dev;
+        /* DirectX 3 has no such state: a texture with a colour key is keyed */
+        dev->state[RS_COLORKEYENABLE] = 1;
         d3d_log("D3D: surface QI -> IDirect3DDevice (DX3) %ux%u, %u bpp, z %s\n", (unsigned)surface->width,
                 (unsigned)surface->height, (unsigned)surface->bpp, (surface->zsurf != NULL) ? "yes" : "no");
         *out = GUEST_ADDR(v1);
