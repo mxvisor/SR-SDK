@@ -218,7 +218,9 @@ guest-pointer, thread/message-loop, data-layout or graphics/audio issue.
 For a runtime crash, preserve the log and crash report, find the guest
 procedure with `LLASM_SYMBOLS=1` and `nm`/`gdb`, then inspect the original
 bytes with `exe_dis.py`. Turning `LLASM_SYMBOLS` on or off rebuilds the bitcode
-and the objects by itself. `strace` can identify the last file opened;
+and the objects by itself. For a jump into data or to a wrong address, build with
+`LLASM_TRACE_INDIRECT=1`: stderr names the target and the calling procedure
+(`LLASM-INDIRECT`). `strace` can identify the last file opened;
 `$<PREFIX>_TRACE_*` variables trace runtime services. Keep the diagnostic
 evidence in the game's research area.
 
@@ -295,6 +297,11 @@ classification change by exercising the API that reads the data. Use the
 [SR code-coverage guidance](#2-check-pe-relocations-and-code-coverage) and
 `tools/analysis/sr_codecheck.py` when reviewing hand-maintained
 `fixup_interpret_as_code.sci`.
+
+Watcom's C library takes the address of a table with a call over it: `call X`,
+where X is `call T`, the table, and T is `pop reg; ret`. SR finds this itself:
+the call becomes `mov reg, loc_<table>` and the table stays data; it needs no
+line in the `.sci` files.
 
 ### Trace indirect calls through data-held function pointers
 
@@ -419,6 +426,11 @@ Useful focused diagnostics include:
 - `LLASM_SYMBOLS=1` (part of the llasm action: turning it on or off rebuilds
   the bitcode and object files). When searching `nm` output, match `loc_<hex>`
   as a whole token to avoid false matches inside names such as `lloc_*`.
+- Textures: `$<PREFIX>_D3D_LOG=1` logs the Direct3D calls. `texture handle ... is
+  not bound` is a draw with a texture the game has already released; `texture
+  load: N -> M is not done` is a load between textures of different sizes or
+  formats. A game that loads its textures again in every frame may be deciding by
+  `IDirectDraw2::GetAvailableVidMem`, which counts the textures out of 16 MB.
 - For allocator or `VirtualAlloc` failures, record requested base, size,
   allocation flags, returned base, alignment and subsequent commit addresses.
   Compare those values with the guest's checks and memory accesses; regard a

@@ -152,6 +152,11 @@ independent byte-level replacements. A successful `stage=recomp` only means
 SR accepted the input: test that the replacement preserves each runtime
 variant's behavior.
 
+Without the key, llasm warns about such code (`Warning: loc_X: an address inside a procedure is not
+the original's code: mov edx, loc_Y[2]`): the program builds, but a write to that address hits the
+translated code, which is read-only, and crashes. The routine has to be handled as above, or shown
+never to run (a software renderer the port does not use).
+
 A table of patch sites can point into routines SR never decoded. Its entries then show up as
 `daddr` candidates in the middle of instructions (6.); they are operands, not code entries. If no
 reference to such a routine's entry exists, the routine and its setup are dead code (another
@@ -204,6 +209,9 @@ Ways to find the place of a crash:
   names it: a `D` label is a routine SR left as data, and the label is the candidate to add. Without
   the symbols, the offset in a data segment has to be counted from the segment's start, and the
   compacted output has `db N dup K` lines.
+- `LLASM_TRACE_INDIRECT=1` (rebuilds the bitcode too): every indirect jump or call whose target is
+  not in the program's code writes `LLASM-INDIRECT` with the target and the calling procedure to
+  stderr before the crash. It is slow: for a run that looks for such a jump.
 - `strace -f -e openat,read`: the last file the game read before the crash.
 - gdb: a breakpoint on `loc_X` with `ignore N`, then a Python loop of `nexti` that keeps the last
   procedure names (`frame.name()`) until the signal: the chain of calls into the crash. `stepi`

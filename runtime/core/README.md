@@ -20,6 +20,8 @@ as the root's are, so a file includes them by name.
   `runtime/<platform>/glide/Glide2x-host.c` (`Glide2x-host.h`);
 - `Game_config.c`, `.h`: the settings file, `<program>.cfg`;
 - `Game_log.c`, `.h`, `Game_state.c`, `Game_vars.h`: the log, the report of a crash, the state;
+- `Game_trace.c`: the check of every indirect jump in a build with `LLASM_TRACE_INDIRECT=1`
+  ([`../../scons/README.md`](../../scons/README.md));
 - `Game_android.c`, `.h`: the start on Android (`Game_AndroidSetup`);
 - `llasm/Game-asm.c`: the C side of the call into the recompiled entry point.
 
