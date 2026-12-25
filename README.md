@@ -107,19 +107,17 @@ make linux        # build/bin/x64-linux/<program>-x64
 make windows      # the MinGW-w64 build, with the SDL DLLs
 make distrib      # the release archive: both programs and the game directory
 make apk          # Android, arm64 (ANDROID_HOME)
-make docker-image # build the local Docker build environment
 ./run-sdl.sh      # run the port on build/distrib/data; it writes into build/run
 ```
 
 ## Requirements
 
 A build needs Python 3, SCons, a C/C++ compiler, LLVM, SDL2 and SDL2_mixer; MinGW-w64 for the
-Windows program, the Android SDK for the APK. Or only Docker: `make docker-image` makes an
-image with all of them. Step by step, for any port:
+Windows program, the Android SDK for the APK. On Ubuntu 24.04 or 26.04 `tools/setup_ubuntu.sh`
+installs all of them. Step by step, for any port:
 
-- [`BUILDING_WINDOWS.md`](BUILDING_WINDOWS.md): on Windows, with WSL2 and Docker;
-- [`BUILDING_LINUX.md`](BUILDING_LINUX.md): on Linux, with the distribution's packages or in
-  Docker.
+- [`BUILDING_WINDOWS.md`](BUILDING_WINDOWS.md): on Windows, in WSL2;
+- [`BUILDING_LINUX.md`](BUILDING_LINUX.md): on Linux.
 
 ## Layout and documentation
 

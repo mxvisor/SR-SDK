@@ -3,6 +3,7 @@
 | Tool | What |
 |---|---|
 | `port_init.py` | scan executable candidates in an image/directory and create a confirmed initial skeleton |
+| `setup_ubuntu.sh` | installs what a build needs on Ubuntu 24.04 or 26.04, in WSL too; `--android` for the APK ([`BUILDING_LINUX.md`](../BUILDING_LINUX.md)) |
 | `new_game.sh` | the skeleton of a new game repository ([below](#starting-a-new-port)) |
 | `sr_run.py` | SR's run of a DOS program, twice when it must (the handlers of INT 21h AH=25h: [`scons/README.md`](../scons/README.md#srs-inputs)) |
 | `compact_source.py` | compacts the data segments of SR's output (stage `gen`) |

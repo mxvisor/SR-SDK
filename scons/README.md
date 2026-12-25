@@ -182,7 +182,6 @@ The game's `Makefile` is `include SR-SDK/scons/game.mk`: the targets are scons's
 - `make release`: `build/distrib/<name>-x64-port.zip`, the same without the game's data, the
   programs for a game already installed (the distrib archive and the APK hold the game's files);
 - `make apk`: the Android package ([`tools/README.md`](../tools/README.md#android));
-- `make docker-image`: the local `srdk-build` image for all of the build targets;
 - `make disc`: `build/disc`;
 - `make host|input|recomp|gen|obj`: one stage;
 - `make clean`: everything built; the disc's unpacked files, `build/disc`, `build/cd` and
@@ -191,12 +190,6 @@ The game's `Makefile` is `include SR-SDK/scons/game.mk`: the targets are scons's
 - `make test`.
 
 The same names work as `scons <name>`; `MINGW_BIN=` points at the DLLs.
-
-Set `SRDK_DOCKER=1` to run the build targets, including `apk`, in that image, or
-leave `SRDK_DOCKER=auto` to choose it when the requested host toolchain is missing.
-`SRDK_DOCKER=0` forces the host. External disc files are made visible read-only
-with `SRDK_MOUNT=../iso`. `test` stays on the host; see
-[`tools/docker/README.md`](../tools/docker/README.md) for the image.
 
 ## glibc_max
 

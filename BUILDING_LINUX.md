@@ -2,8 +2,7 @@
 
 This guide is the same for every port. `<game>` stands for the port's repository, for example
 `https://github.com/mxvisor/<game>-recomp`. One Linux machine builds the Linux, the Windows
-and the Android programs, either with the distribution's own packages or in a Docker image
-that has them all. On Windows, see [`BUILDING_WINDOWS.md`](BUILDING_WINDOWS.md).
+and the Android programs. On Windows, see [`BUILDING_WINDOWS.md`](BUILDING_WINDOWS.md).
 
 ## 1. The port and the disc image
 
@@ -31,7 +30,19 @@ root; the port's README says more about them. Put them there:
 The build checks the original program against the SHA-256 in `game/recomp/`: another release
 of the game is refused.
 
-## 2a. With the distribution's packages
+## 2. The tools
+
+Ubuntu 26.04 (or 24.04; 26.04 is what the releases are built with), for Linux and Windows. The
+script installs the packages and, as Ubuntu has no SDL for MinGW-w64, the official one (LLVM 22 on
+26.04, 20 on 24.04):
+
+```sh
+SR-SDK/tools/setup_ubuntu.sh
+SR-SDK/tools/setup_ubuntu.sh --android      # for the APK too
+```
+
+With `--android` it also installs a JDK, and the Android SDK with its NDK into `~/ANDROID_SDK`
+(or `$ANDROID_HOME`), about 3 GB; Google's tool asks you to accept the licence.
 
 Fedora, for Linux and Windows:
 
@@ -44,12 +55,11 @@ sudo dnf install git make python3 python3-scons python3-pillow \
     ffmpeg-free fluid-soundfont-gm bsdtar 7zip
 ```
 
-Debian and Ubuntu, for Linux only: they have no SDL for MinGW-w64, so the Windows program is
-built in Docker.
+Debian and other versions of Ubuntu, for Linux only: they have no SDL for MinGW-w64.
 
 ```sh
 sudo apt install git make python3 python3-pil scons build-essential llvm \
-    libsdl2-dev libsdl2-mixer-dev ffmpeg fluid-soundfont-gm libarchive-tools p7zip-full
+    libsdl2-dev libsdl2-mixer-dev ffmpeg fluid-soundfont-gm libarchive-tools 7zip
 ```
 
 What they are for:
@@ -63,9 +73,11 @@ What they are for:
 | ffmpeg | `make distrib-data`: the music |
 | FluidR3_GM (`soundfont-fluid` on Arch, or the file in `$SR_SOUNDFONT`) | a game with MIDI music (`soundfont=` in its `game/distrib.cfg`) |
 | bsdtar, 7z or unrar | a patch that is not a zip, some installers |
-| the Android SDK with an NDK (`ANDROID_HOME`), a JDK, CMake, Ninja and curl | `make apk`; SDL itself is downloaded and built |
+| the Android SDK with an NDK (`ANDROID_HOME`, by default the directory `ANDROID_SDK` beside `<game>/`), a JDK (`JAVA_HOME`), CMake, Ninja and curl | `make apk`; SDL itself is downloaded and built |
 
 No D compiler is needed: llasm is translated by `llasm/llasm.py`.
+
+## 3. The build
 
 ```sh
 make linux        # build/bin/x64-linux/<name>-x64
@@ -77,21 +89,7 @@ make apk          # Android, arm64
 Do not run two of them at the same time: they share `build/`. The other targets are in
 [`scons/README.md`](scons/README.md#the-make-targets).
 
-## 2b. In Docker
-
-With Docker the machine needs only `git` and `make`. The user must be allowed to use Docker
-(the group `docker`). The image takes about 6 GB and is made once for all the games:
-
-```sh
-make docker-image
-SRDK_DOCKER=1 SRDK_MOUNT=../iso make distrib
-SRDK_DOCKER=1 SRDK_MOUNT=../iso make apk
-```
-
-`SRDK_MOUNT` shows the directory of the disc image to the container, read-only. More about
-the image and its variables: [`tools/docker/README.md`](tools/docker/README.md).
-
-## 3. Running the game
+## 4. Running the game
 
 ```sh
 ./run-sdl.sh      # the Linux program, on build/distrib/data; it writes into build/run
