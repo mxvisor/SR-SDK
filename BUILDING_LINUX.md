@@ -32,9 +32,8 @@ of the game is refused.
 
 ## 2. The tools
 
-Ubuntu 26.04 (or 24.04; 26.04 is what the releases are built with), for Linux and Windows. The
-script installs the packages and, as Ubuntu has no SDL for MinGW-w64, the official one (LLVM 22 on
-26.04, 20 on 24.04):
+Ubuntu 26.04 or 24.04, for Linux and Windows. The script installs the packages and, as Ubuntu has
+no SDL for MinGW-w64, the official one (LLVM 22 on 26.04, 20 on 24.04):
 
 ```sh
 SR-SDK/tools/setup_ubuntu.sh

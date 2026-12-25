@@ -22,10 +22,9 @@ wsl --install -d Ubuntu-26.04
 ```
 
 Restart Windows if it asks to, then open **Ubuntu 26.04** from the Start menu and choose a user
-name and a password. It has to be Ubuntu 26.04 or 24.04: the script of step 3 needs one of them,
-and 26.04 is what the releases are built with (24.04 works too, with LLVM 20 instead of 22; for it
-use `-d Ubuntu-24.04` and open **Ubuntu 24.04**). `wsl --list --verbose` shows what you have;
-another Ubuntu can stay beside it.
+name and a password. The script of step 3 needs Ubuntu 26.04 or 24.04. If you already have 24.04,
+use it: open **Ubuntu 24.04**, and read `Ubuntu-24.04` for `Ubuntu-26.04` below.
+`wsl --list --verbose` shows what you have; another Ubuntu can stay beside it.
 
 Ubuntu goes to `C:`. To put it on another drive, run instead:
 

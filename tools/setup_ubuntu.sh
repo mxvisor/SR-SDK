@@ -23,7 +23,7 @@
 
 # Install what the build of a port needs on Ubuntu 24.04 or 26.04, in WSL or on a machine of its
 # own: the compilers, LLVM, the Linux libraries, and SDL for MinGW-w64, which Ubuntu does not have.
-# (26.04 has LLVM 22, 24.04 LLVM 20; a release is built with 26.04.)
+# (26.04 has LLVM 22, 24.04 LLVM 20.)
 #
 #   setup_ubuntu.sh             for the Linux and the Windows programs (make linux|windows|distrib)
 #   setup_ubuntu.sh --android   for the APK too (make apk): a JDK, the Android SDK and its NDK in
