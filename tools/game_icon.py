@@ -173,8 +173,10 @@ def load(source):
     ico = getattr(image, 'ico', None)
     if ico is not None:
         # the largest picture, then the one of the most colours
-        best = max(ico.entry, key=lambda e: (e.width * e.height, e.bpp))
-        image = ico.getimage((best.width, best.height), best.bpp)
+        # (an entry is a dictionary in older versions of Pillow, a named tuple in newer ones)
+        entries = [e if isinstance(e, dict) else e._asdict() for e in ico.entry]
+        best = max(entries, key=lambda e: (e['width'] * e['height'], e['bpp']))
+        image = ico.getimage((best['width'], best['height']), best['bpp'])
     return image.convert('RGBA')
 
 
