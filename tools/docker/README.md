@@ -33,5 +33,4 @@ host UID/GID.
 `make test`, `run-sdl.sh`, `run-sdl-wine.sh` and the regression scripts remain
 host tools. Wine, Xvfb and display automation belong to the later test image.
 
-On Windows, run this in WSL2 and keep the repository on WSL's ext4 filesystem.
-Do not bind-mount the repository from `C:\`.
+On Windows this runs in WSL2: see [`BUILDING_WINDOWS.md`](../../BUILDING_WINDOWS.md).

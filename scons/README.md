@@ -196,7 +196,7 @@ Set `SRDK_DOCKER=1` to run the build targets, including `apk`, in that image, or
 leave `SRDK_DOCKER=auto` to choose it when the requested host toolchain is missing.
 `SRDK_DOCKER=0` forces the host. External disc files are made visible read-only
 with `SRDK_MOUNT=../iso`. `test` stays on the host; see
-[`tools/docker/README.md`](../tools/docker/README.md) for the Docker/WSL2 layout.
+[`tools/docker/README.md`](../tools/docker/README.md) for the image.
 
 ## glibc_max
 

@@ -82,8 +82,9 @@ published.
 | Alone in the Dark | DOS, real mode (16-bit) | Borland C++; VGA mode 13h; self-modifying code; CD audio (MSCDEX); the IFGM sample driver (Sound Blaster effects) | Linux, Windows, Android | work in progress: the intro, the menu, the game plays, with CD music and sound effects |
 | Aladdin | DOS, real mode (16-bit), floppies | Borland C++; VGA mode 13h; EMS and XMS; the SDI sample drivers (Sound Blaster effects and `.JAM` module music) | Linux, Windows, Android | work in progress: the menus and the levels, with sound and music |
 | Jazz Jackrabbit | DOS, 16-bit protected mode (an NE of Borland's RTM) | Borland Pascal 7; VGA mode X, sprites compiled to 8086 code; Epic's MASI (Sound Blaster driver, PSM music) | Linux, Windows, Android | work in progress: the menus, the levels, music and sound effects |
-| Heart of Darkness | Windows 95/98, DirectDraw | Visual C++; DirectDraw (8-bit), DirectSound, DirectInput; Amazing Studio's PAF movies; a Wise installer | Linux, Windows, Android | work in progress: the menus, the movies, the game plays |
+| [Heart of Darkness](https://github.com/mxvisor/heart_of_darkness-recomp) | Windows 95/98, DirectDraw | Visual C++; DirectDraw (8-bit), DirectSound, DirectInput; Amazing Studio's PAF movies; a Wise installer | Linux, Windows, Android | work in progress: the menus, the movies, the game plays |
 | Star Wars: Episode I Racer | Windows 95/98, Direct3D | Visual C++; DirectDraw 4, Direct3D 3 (DirectX 6), DirectInput; LucasArts' SMUSH movies (`Smush.dll`, a module of its own) | Linux, Windows | basic: menus, races, movies with their sound; game sound, display modes, antialiasing and filtering not yet |
+| MDK | Windows 95, Direct3D | Watcom C/C++; Direct3D 1 (execute buffers), DirectSound, DirectInput | Linux, Windows | plays; a full playthrough not checked |
 <!-- /ports -->
 
 ## A game repository
@@ -112,24 +113,13 @@ make docker-image # build the local Docker build environment
 
 ## Requirements
 
-- Python 3 and [SCons](https://scons.org/)
-- a C/C++ compiler: GCC or Clang for Linux, MinGW-w64 for Windows (it also
-  cross-builds from Linux)
-- LLVM's `opt` and `llc`, for the llasm backend
-- SDL2 and SDL2_mixer
-- for a game with MIDI music (`soundfont=` in its `game/distrib.cfg`): FluidR3_GM, the package
-  `fluid-soundfont-gm` (`soundfont-fluid` on Arch), or the file in `$SR_SOUNDFONT`
-- for Android: the Android SDK with an NDK and a JDK, CMake, Ninja and curl
-  (SDL itself is downloaded and built by `tools/android_sdl.sh`)
+A build needs Python 3, SCons, a C/C++ compiler, LLVM, SDL2 and SDL2_mixer; MinGW-w64 for the
+Windows program, the Android SDK for the APK. Or only Docker: `make docker-image` makes an
+image with all of them. Step by step, for any port:
 
-Alternatively, `make docker-image` builds the `srdk-build` image with the complete
-toolchain. `SRDK_DOCKER=1 make linux windows` runs a build in it, and
-`SRDK_DOCKER=auto` (the default) uses Docker when the requested local toolchain is
-missing. Use `SRDK_MOUNT=../iso` for disc data outside the repository. See
-[`tools/docker/README.md`](tools/docker/README.md), including the WSL2 layout.
-
-No D compiler is needed: llasm IR is translated by `llasm/llasm.py`, a Python version of
-SR's `llasm` that is developed here.
+- [`BUILDING_WINDOWS.md`](BUILDING_WINDOWS.md): on Windows, with WSL2 and Docker;
+- [`BUILDING_LINUX.md`](BUILDING_LINUX.md): on Linux, with the distribution's packages or in
+  Docker.
 
 ## Layout and documentation
 
